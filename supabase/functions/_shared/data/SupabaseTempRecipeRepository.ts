@@ -3,7 +3,11 @@ import type {
   TempRecipe,
   TempRecipeRepository,
 } from "../domain/TempRecipeRepository.ts";
-import type { Capture, CaptureRepository, NewCapture } from "../domain/Capture.ts";
+import type {
+  Capture,
+  CaptureRepository,
+  NewCapture,
+} from "../domain/Capture.ts";
 
 type TempRecipeRow = {
   recipe_id: number;
@@ -13,9 +17,14 @@ type TempRecipeRow = {
   url: string | null;
   media_type: string | null;
   thumbnail_url: string | null;
+  shared_text: string | null;
+  author_name: string | null;
+  external_post_id: string | null;
 };
 
-export class SupabaseTempRecipeRepository implements TempRecipeRepository, CaptureRepository {
+export class SupabaseTempRecipeRepository
+  implements TempRecipeRepository, CaptureRepository
+{
   constructor(private readonly client: SupabaseClient) {}
 
   private async profileId(authUserId: string): Promise<number> {
@@ -24,8 +33,7 @@ export class SupabaseTempRecipeRepository implements TempRecipeRepository, Captu
       .select("user_id")
       .eq("auth_user_id", authUserId)
       .single();
-    if (error || !data)
-      throw new Error(`profile_lookup_failed: ${error?.message ?? "Profile not found"}`);
+    if (error || !data) throw error ?? new Error("Profile not found");
     return data.user_id;
   }
 
@@ -33,14 +41,19 @@ export class SupabaseTempRecipeRepository implements TempRecipeRepository, Captu
     const userId = await this.profileId(authUserId);
     const { data, error } = await this.client
       .from("temp_recipe")
-      .select("recipe_id,title,text,shared_from_platform,url,media_type,thumbnail_url")
+      .select(
+        "recipe_id,title,text,shared_text,author_name,external_post_id,shared_from_platform,url,media_type,thumbnail_url",
+      )
       .eq("user_id", userId)
       .order("created_at", { ascending: false });
-    if (error) throw new Error(`temp_recipe_list_failed: ${error.message}`);
+    if (error) throw error;
     return (data as TempRecipeRow[]).map((row) => ({
       recipeId: row.recipe_id,
       title: row.title,
       text: row.text,
+      sharedText: row.shared_text,
+      authorName: row.author_name,
+      externalPostId: row.external_post_id,
       sharedFromPlatform: row.shared_from_platform,
       url: row.url,
       mediaType: row.media_type,
@@ -55,59 +68,65 @@ export class SupabaseTempRecipeRepository implements TempRecipeRepository, Captu
       .delete()
       .eq("recipe_id", recipeId)
       .eq("user_id", userId);
-    if (error) throw new Error(`temp_recipe_delete_failed: ${error.message}`);
+    if (error) throw error;
   }
 
-  async findByCanonicalUrl(authUserId: string, canonicalUrl: string): Promise<Capture | null> {
+  async findByCanonicalUrl(
+    authUserId: string,
+    canonicalUrl: string,
+  ): Promise<Capture | null> {
     const userId = await this.profileId(authUserId);
     const { data, error } = await this.client
       .from("temp_recipe")
-      .select("recipe_id,title,text,shared_from_platform,url,media_type,thumbnail_url")
+      .select(
+        "recipe_id,title,text,shared_text,author_name,external_post_id,shared_from_platform,url,media_type,thumbnail_url",
+      )
       .eq("user_id", userId)
       .eq("url", canonicalUrl)
+      .order("created_at", { ascending: true })
+      .limit(1)
       .maybeSingle();
-    if (error) throw new Error(`capture_duplicate_lookup_failed: ${error.message}`);
-    if (!data) return null;
-    const row = data as TempRecipeRow;
-    return {
-      captureId: row.recipe_id,
-      authUserId,
-      canonicalUrl,
-      platform: row.shared_from_platform as Capture["platform"],
-      title: row.title,
-      description: row.text ?? undefined,
-      thumbnailUrl: row.thumbnail_url ?? undefined,
-      mediaType: row.media_type ?? undefined,
-    };
+    if (error) throw error;
+    return data ? toCapture(data as TempRecipeRow, authUserId) : null;
   }
 
-  async save(capture: NewCapture): Promise<Capture> {
-    const userId = await this.profileId(capture.authUserId);
-    const { data, error } = await this.client
-      .from("temp_recipe")
-      .insert({
-        user_id: userId,
+  async save(
+    capture: NewCapture,
+  ): Promise<{ duplicate: boolean; capture: Capture }> {
+    const { data, error } = await this.client.rpc("capture_temp_recipe", {
+      p_capture: {
         title: capture.title,
         text: capture.description ?? null,
+        shared_text: capture.sharedText ?? null,
+        author_name: capture.authorName ?? null,
+        external_post_id: capture.externalPostId ?? null,
         shared_from_platform: capture.platform,
         url: capture.canonicalUrl,
         media_type: capture.mediaType ?? null,
         thumbnail_url: capture.thumbnailUrl ?? null,
-      })
-      .select("recipe_id,title,text,shared_from_platform,url,media_type,thumbnail_url")
-      .single();
-    if (error || !data)
-      throw new Error(`capture_insert_failed: ${error?.message ?? "Unable to save capture"}`);
-    const row = data as TempRecipeRow;
+      },
+    });
+    if (error) throw error;
+    const result = data as { duplicate: boolean; capture: TempRecipeRow };
     return {
-      captureId: row.recipe_id,
-      authUserId: capture.authUserId,
-      canonicalUrl: row.url ?? capture.canonicalUrl,
-      platform: capture.platform,
-      title: row.title,
-      description: row.text ?? undefined,
-      thumbnailUrl: row.thumbnail_url ?? undefined,
-      mediaType: row.media_type ?? undefined,
+      duplicate: result.duplicate,
+      capture: toCapture(result.capture, capture.authUserId),
     };
   }
+}
+
+function toCapture(row: TempRecipeRow, authUserId: string): Capture {
+  return {
+    captureId: row.recipe_id,
+    authUserId,
+    canonicalUrl: row.url ?? "",
+    platform: row.shared_from_platform as Capture["platform"],
+    title: row.title,
+    ...(row.text ? { description: row.text } : {}),
+    ...(row.shared_text ? { sharedText: row.shared_text } : {}),
+    ...(row.author_name ? { authorName: row.author_name } : {}),
+    ...(row.external_post_id ? { externalPostId: row.external_post_id } : {}),
+    ...(row.media_type ? { mediaType: row.media_type } : {}),
+    ...(row.thumbnail_url ? { thumbnailUrl: row.thumbnail_url } : {}),
+  };
 }

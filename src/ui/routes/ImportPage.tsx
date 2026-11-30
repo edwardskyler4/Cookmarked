@@ -287,6 +287,7 @@ export default function ImportPage({
         >
           <p className="eyebrow">Imported reference</p>
           <h4 id="imported-recipe-heading">{tempRecipe.title}</h4>
+          {tempRecipe.authorName && <p>Author: {tempRecipe.authorName}</p>}
           {tempRecipe.sharedFromPlatform && (
             <p>Shared from {tempRecipe.sharedFromPlatform}</p>
           )}
@@ -299,9 +300,22 @@ export default function ImportPage({
           )}
           {tempRecipe.text && (
             <div>
-              <p>Imported text — copy only the details you want to keep:</p>
+              <p>Post preview — copy only the details you want to keep:</p>
               <pre>{tempRecipe.text}</pre>
             </div>
+          )}
+          {tempRecipe.sharedText && (
+            <div>
+              <p>Text shared with the link:</p>
+              <pre>{tempRecipe.sharedText}</pre>
+            </div>
+          )}
+          {tempRecipe.thumbnailUrl && (
+            <img
+              src={tempRecipe.thumbnailUrl}
+              alt=""
+              className="imported-recipe-thumbnail"
+            />
           )}
         </aside>
       )}
@@ -349,6 +363,7 @@ export default function ImportPage({
           <input
             type="url"
             name="source"
+            key={`source-${tempRecipe?.recipeId ?? "new"}`}
             defaultValue={tempRecipe?.url ?? ""}
             onChange={() => {
               metadataRequestId.current++;
@@ -384,6 +399,7 @@ export default function ImportPage({
           <input
             type="text"
             name="title"
+            key={`title-${tempRecipe?.recipeId ?? "new"}`}
             maxLength={45}
             defaultValue={tempRecipe?.title ?? ""}
             {...validationAttributes("title")}
@@ -405,6 +421,7 @@ export default function ImportPage({
           <input
             type="url"
             name="thumbnailUrl"
+            key={`thumbnail-${tempRecipe?.recipeId ?? "new"}`}
             defaultValue={tempRecipe?.thumbnailUrl ?? ""}
             placeholder="https://example.com/image.jpg"
             onChange={(event) => {

@@ -19,6 +19,58 @@ import { fakeAuthService } from "../fakes/authService";
 afterEach(cleanup);
 
 describe("Cookmarked home", () => {
+  it("updates the editor source when switching inbox items", async () => {
+    const repo: TempRecipeRepository = {
+      list: vi.fn().mockResolvedValue([
+        {
+          recipeId: 1,
+          title: "First",
+          url: "https://instagram.com/p/1",
+          thumbnailUrl: "https://example.com/one.jpg",
+        },
+        {
+          recipeId: 2,
+          title: "Second",
+          url: "https://instagram.com/p/2",
+          thumbnailUrl: "https://example.com/two.jpg",
+        },
+      ]),
+      remove: vi.fn(),
+    };
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={fakeRecipeService()}
+        recipeMetadataService={fakeRecipeMetadataService()}
+        tempRecipeRepository={repo}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("button", { name: "First" }));
+    expect(
+      (screen.getByLabelText("Source URL") as HTMLInputElement).value,
+    ).toBe("https://instagram.com/p/1");
+    fireEvent.change(screen.getByLabelText("Source URL"), {
+      target: { value: "https://instagram.com/p/edited" },
+    });
+    fireEvent.change(screen.getByLabelText("Recipe Title (Required)"), {
+      target: { value: "Edited" },
+    });
+    fireEvent.change(screen.getByLabelText("Thumbnail URL"), {
+      target: { value: "https://example.com/edited.jpg" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Second" }));
+    expect(
+      (screen.getByLabelText("Source URL") as HTMLInputElement).value,
+    ).toBe("https://instagram.com/p/2");
+    expect(
+      (screen.getByLabelText("Recipe Title (Required)") as HTMLInputElement)
+        .value,
+    ).toBe("Second");
+    expect(
+      (screen.getByLabelText("Thumbnail URL") as HTMLInputElement).value,
+    ).toBe("https://example.com/two.jpg");
+  });
   it("captures a pasted URL through the temp recipe repository and refreshes the inbox", async () => {
     let imported: { recipeId: number; title: string } | null = null;
     const tempRecipeRepository: TempRecipeRepository = {
@@ -59,7 +111,9 @@ describe("Cookmarked home", () => {
       "https://www.instagram.com/p/ABC123/#comments",
       "Dinner idea",
     );
-    expect(await screen.findByRole("button", { name: "Imported pasta" })).toBeDefined();
+    expect(
+      await screen.findByRole("button", { name: "Imported pasta" }),
+    ).toBeDefined();
   });
 
   it("accepts a recipe URL from the import inbox hook", async () => {
@@ -89,11 +143,7 @@ describe("Cookmarked home", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import URL" }));
 
     expect(importUrl).toHaveBeenCalledWith("https://example.com/recipe");
-    expect(consoleLog).toHaveBeenCalledWith(
-      "[Cookmarked] Received recipe URL:",
-      "https://example.com/recipe",
-      "Planned action: create a temporary recipe for review.",
-    );
+    expect(consoleLog).not.toHaveBeenCalled();
     consoleLog.mockRestore();
   });
 

@@ -6,11 +6,14 @@ import { jsonResponse, logHttpFailure } from "./http.ts";
 export const apiErrorStatuses = {
   invalid_input: 400,
   invalid_json: 400,
+  payload_too_large: 413,
   invalid_username: 400,
   weak_password: 400,
   missing_url: 400,
   invalid_source_url: 400,
+  invalid_url: 400,
   unsupported_platform: 400,
+  unsupported_host: 400,
   forbidden: 403,
   unauthorized: 401,
   invalid_credentials: 401,
@@ -20,6 +23,8 @@ export const apiErrorStatuses = {
   username_taken: 409,
   rate_limited: 429,
   unavailable: 503,
+  shared_text_too_long: 400,
+  description_too_long: 400,
 } as const;
 export type ApiErrorCode = keyof typeof apiErrorStatuses;
 export class ApiError extends Error {

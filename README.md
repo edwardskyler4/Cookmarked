@@ -416,11 +416,10 @@ retrieves bounded Open Graph metadata when available, deduplicates within the
 owner's inbox, and saves the result to `temp_recipe`. Unavailable metadata falls
 back to an item titled `Imported recipe` for manual review.
 
-Visiting `/share-target` still keeps the incoming query in the address bar and
-shows the normal app: Login while signed out, then Home after authentication.
-Automatic share-target handoff into the capture function, the loading pop-up,
-and capture result messages remain pending. Add remains available for manual
-recipe entry and pasted URL capture.
+Visiting `/share-target` retains the share during login, then attempts capture
+after authentication. A failed capture retains its URL and text for retry. An
+empty or ambiguous share prompts the user to provide a URL. The query is cleared
+only after a successful capture or an acknowledged duplicate.
 
 The incoming address uses a GET query, for example:
 
@@ -428,20 +427,13 @@ The incoming address uses a GET query, for example:
 /share-target?url=https%3A%2F%2Fwww.instagram.com%2Fp%2Fexample%2F
 ```
 
-`src/data/browserShareTarget.ts` is a query-decoding helper for the future
-collection handoff. It returns a `SharedLink` with the explicit URL field when
+`src/data/browserShareTarget.ts` decodes the incoming share. It returns a
+`SharedLink` with the explicit URL field when
 supplied, otherwise a single HTTP(S) link extracted from `text`. The original
 `text` is retained. Text with several links leaves the decoded URL empty.
-Startup does not currently call this helper or pass share data into the manual
-Add form. Platform validation, canonicalization, metadata retrieval, and
-ownership belong to the Edge Function collection flow.
-
-Session restoration and login/registration keep the incoming query in the
-address bar, including after an authentication error or reload. The query remains
-pending in this phase. When capture is connected, clear the pending query only
-after its final result: success/partial success must confirm the draft was saved;
-failure must retain the source link in the error UI. Returning to an ordinary
-app URL still opens Home.
+Platform validation, URL normalization, metadata retrieval, and ownership belong
+to the Edge Function collection flow. Open Graph descriptions may be previews;
+share-app text is stored separately, and unavailable metadata remains empty.
 
 ### Device verification (pending on physical devices)
 
@@ -460,13 +452,13 @@ checks complete:
       appears in the native share menu.
 - [ ] Android Chrome: share with Cookmarked closed, then again while it is
       already open. Confirm the share query reaches `/share-target` and the app
-      opens Home after authentication. Manually open Add and confirm it is empty.
+      opens Add after authentication and captures the shared URL once.
 - [ ] Android Chrome: share while signed out, try an incorrect password, reload
       the login screen, then sign in. Confirm the same share query remains in the
-      address bar and Add does not open automatically.
+      address bar until capture succeeds after login.
 - [ ] Android Chrome: share text containing one link, then text containing two
-      links. Confirm the query retains the shared text and Add displays no
-      share-specific fields or instructions.
+      links. Confirm one link is captured and two links prompt for a URL while
+      retaining the shared text.
 - [ ] iPhone Safari: add Cookmarked to the Home Screen, launch it, sign in if
       necessary, and paste each sample link into Add's Source URL field.
 - [ ] Both devices: confirm manual entry and Clear still work. Receiving a share
@@ -512,6 +504,14 @@ pnpm exec supabase functions deploy temp_recipes
 SUPABASE_PROJECT_REF=YOUR_PROJECT_REF pnpm deploy:functions
 pnpm deploy
 ```
+
+For the capture rollout, apply all pending migrations first, then deploy the
+affected Edge Functions, then deploy the frontend. Verify direct navigation and
+a real share to `/share-target` after deployment. Version `202611200001` was
+previously used by both capture and recipe deletion; the `202611200003` and
+`202611200004` reconciliation migrations install both changes without rewriting
+the recorded history. The linked project already has the earlier capture and
+conversion migrations applied; it still needs the reconciliation migrations.
 
 
 ## Things to do later

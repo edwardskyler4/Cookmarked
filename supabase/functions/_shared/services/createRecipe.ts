@@ -107,6 +107,7 @@ export async function createRecipe(
     description: text("description"),
     sharedFromPlatform: text("sharedFromPlatform"),
     thumbnailUrl,
+    ...(text("authorName") ? { authorName: text("authorName") } : {}),
   };
   return source.insert(validated);
 }

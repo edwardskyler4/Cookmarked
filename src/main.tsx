@@ -12,6 +12,11 @@ import { createProfileService } from "./services/profileService";
 import { SupabaseTempRecipeRepository } from "./data/repositories/SupabaseTempRecipeRepository";
 import { SupabaseRecipeMetadataRepository } from "./data/repositories/SupabaseRecipeMetadataRepository";
 import { createRecipeMetadataService } from "./services/recipeMetadataService";
+import {
+  loadPendingSharedLink,
+  clearPendingSharedLink,
+} from "./data/browserShareTarget";
+import { createShareTargetService } from "./services/shareTargetService";
 
 const recipeService = createRecipeService(
   new SupabaseRecipeApiRepository(supabase),
@@ -23,6 +28,10 @@ const authService = createAuthService(new SupabaseAuthRepository(supabase));
 const profileService = createProfileService(
   new SupabaseProfileRepository(supabase),
 );
+const shareTargetService = createShareTargetService({
+  load: () => loadPendingSharedLink(window.location.href),
+  clear: clearPendingSharedLink,
+});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -33,8 +42,7 @@ createRoot(document.getElementById("root")!).render(
       recipeReader={new SupabaseRecipeRepository(supabase)}
       profileService={profileService}
       tempRecipeRepository={new SupabaseTempRecipeRepository(supabase)}
-      
+      shareTargetService={shareTargetService}
     />
-    
   </StrictMode>,
 );

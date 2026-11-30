@@ -5,6 +5,8 @@ export interface CaptureMetadata {
   description?: string;
   thumbnailUrl?: string;
   mediaType?: string;
+  authorName?: string;
+  externalPostId?: string;
 }
 
 export interface CaptureMetadataProvider {
@@ -17,6 +19,9 @@ export interface NewCapture {
   platform: CapturePlatform;
   title: string;
   description?: string;
+  sharedText?: string;
+  authorName?: string;
+  externalPostId?: string;
   thumbnailUrl?: string;
   mediaType?: string;
 }
@@ -30,5 +35,7 @@ export interface CaptureRepository {
     authUserId: string,
     canonicalUrl: string,
   ): Promise<Capture | null>;
-  save(capture: NewCapture): Promise<Capture>;
+  save(
+    capture: NewCapture,
+  ): Promise<Capture | { duplicate: boolean; capture: Capture }>;
 }

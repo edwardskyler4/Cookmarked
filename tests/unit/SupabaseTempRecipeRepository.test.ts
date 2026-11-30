@@ -68,7 +68,9 @@ describe("SupabaseTempRecipeRepository", () => {
       functions: { invoke },
     } as never);
 
-    await expect(repository.capture("https://www.instagram.com/p/ABC123/")).resolves.toEqual({
+    await expect(
+      repository.capture("https://www.instagram.com/p/ABC123/"),
+    ).resolves.toEqual({
       recipeId: 8,
       title: "Imported pasta",
       text: "A quick dinner",
@@ -76,6 +78,9 @@ describe("SupabaseTempRecipeRepository", () => {
       url: "https://www.instagram.com/p/ABC123/",
       thumbnailUrl: "https://cdn.example.com/pasta.jpg",
       mediaType: undefined,
+      sharedText: undefined,
+      authorName: undefined,
+      externalPostId: undefined,
     });
     expect(invoke).toHaveBeenCalledWith("capture", {
       body: { url: "https://www.instagram.com/p/ABC123/" },
@@ -85,19 +90,22 @@ describe("SupabaseTempRecipeRepository", () => {
   it("includes the Edge Function error code when capture fails", async () => {
     const invoke = vi.fn().mockResolvedValue({
       data: null,
-      error: Object.assign(new Error("Edge Function returned a non-2xx status code"), {
-        context: new Response(JSON.stringify({ code: "profile_not_found" }), {
-          status: 503,
-          headers: { "Content-Type": "application/json" },
-        }),
-      }),
+      error: Object.assign(
+        new Error("Edge Function returned a non-2xx status code"),
+        {
+          context: new Response(JSON.stringify({ code: "profile_not_found" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          }),
+        },
+      ),
     });
     const repository = new SupabaseTempRecipeRepository({
       functions: { invoke },
     } as never);
 
-    await expect(repository.capture("https://www.instagram.com/p/ABC123/")).rejects.toThrow(
-      "Unable to capture recipe: Edge Function returned a non-2xx status code (profile_not_found)",
-    );
+    await expect(
+      repository.capture("https://www.instagram.com/p/ABC123/"),
+    ).rejects.toThrow("Unable to capture recipe: unavailable");
   });
 });

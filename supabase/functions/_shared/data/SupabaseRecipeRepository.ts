@@ -66,5 +66,6 @@ function toRow(recipe: RecipeInput & { userId: number }) {
     description: recipe.description || null,
     shared_from_platform: recipe.sharedFromPlatform || null,
     thumbnail_url: recipe.thumbnailUrl || null,
+    ...(recipe.authorName ? { author_name: recipe.authorName } : {}),
   };
 }
