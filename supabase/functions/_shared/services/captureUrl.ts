@@ -6,9 +6,7 @@ export interface ParsedCaptureUrl {
 }
 
 export class CaptureUrlError extends Error {
-  constructor(
-    public readonly code: "invalid_url" | "unsupported_host",
-  ) {
+  constructor(public readonly code: "invalid_url" | "unsupported_host") {
     super(code);
   }
 }
@@ -32,6 +30,7 @@ function platformForHost(hostname: string): CapturePlatform | null {
 export function parseCaptureUrl(input: string): ParsedCaptureUrl {
   if (typeof input !== "string" || !input.trim())
     throw new CaptureUrlError("invalid_url");
+  if (input.trim().length > 2048) throw new CaptureUrlError("invalid_url");
 
   let url: URL;
   try {

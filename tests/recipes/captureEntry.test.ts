@@ -1,11 +1,58 @@
 import { describe, expect, it, vi } from "vitest";
-import { createCaptureRequestHandler } from "../../supabase/functions/capture/index";
+import { userEndpoint } from "../../supabase/functions/_shared/ui/endpoint";
+import { handleCapture } from "../../supabase/functions/_shared/ui/captureHandler";
 import type {
   CaptureMetadataProvider,
   CaptureRepository,
 } from "../../supabase/functions/_shared/domain/Capture";
 
+function createCaptureRequestHandler(config: {
+  origins: string[];
+  repository: CaptureRepository;
+  metadataProvider: CaptureMetadataProvider;
+  verifyToken: (token: string) => Promise<string | null>;
+}) {
+  return (request: Request) =>
+    userEndpoint(
+      "capture",
+      request,
+      config.origins,
+      async (token) => {
+        const userId = await config.verifyToken(token);
+        return userId ? { userId, resource: config.repository } : null;
+      },
+      (context, headers) =>
+        handleCapture(
+          request,
+          context.userId,
+          context.resource,
+          config.metadataProvider,
+          headers,
+        ),
+    );
+}
+
 describe("capture Edge Function entry point", () => {
+  it("rejects an oversized request before parsing its JSON", async () => {
+    const handler = createCaptureRequestHandler({
+      origins: [],
+      repository: {} as CaptureRepository,
+      metadataProvider: {} as CaptureMetadataProvider,
+      verifyToken: vi.fn().mockResolvedValue("owner"),
+    });
+    const response = await handler(
+      new Request("https://example.test/capture", {
+        method: "POST",
+        headers: { Authorization: "Bearer token" },
+        body: JSON.stringify({
+          url: "https://instagram.com/p/1",
+          sharedText: "x".repeat(100_000),
+        }),
+      }),
+    );
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ code: "payload_too_large" });
+  });
   it("authenticates, enriches, and persists a capture in the inbox", async () => {
     const repository: CaptureRepository = {
       findByCanonicalUrl: vi.fn().mockResolvedValue(null),
@@ -34,7 +81,7 @@ describe("capture Edge Function entry point", () => {
         },
         body: JSON.stringify({
           url: "https://www.instagram.com/p/ABC123/#comments",
-          text: "Dinner idea",
+          sharedText: "Dinner idea",
         }),
       }),
     );
@@ -48,7 +95,7 @@ describe("capture Edge Function entry point", () => {
         canonicalUrl: "https://www.instagram.com/p/ABC123/",
         platform: "Instagram",
         title: "Pasta",
-        description: "Metadata unavailable. Shared text: Dinner idea",
+        sharedText: "Dinner idea",
       },
     });
   });
@@ -68,11 +115,13 @@ describe("capture Edge Function entry point", () => {
     expect(response.status).toBe(401);
   });
 
-  it("preserves a database error object in the response code", async () => {
+  it("sanitizes database errors in the response", async () => {
     const handler = createCaptureRequestHandler({
       origins: [],
       repository: {
-        findByCanonicalUrl: vi.fn().mockRejectedValue({ message: "permission denied" }),
+        findByCanonicalUrl: vi
+          .fn()
+          .mockRejectedValue({ message: "permission denied" }),
         save: vi.fn(),
       },
       metadataProvider: { fetch: vi.fn() },
@@ -91,6 +140,6 @@ describe("capture Edge Function entry point", () => {
     );
 
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ code: "permission denied" });
+    expect(await response.json()).toEqual({ code: "unavailable" });
   });
 });

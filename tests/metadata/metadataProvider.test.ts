@@ -2,13 +2,60 @@ import { describe, expect, it, vi } from "vitest";
 import { createHttpMetadataProvider } from "../../supabase/functions/_shared/services/metadataProvider";
 
 describe("createHttpMetadataProvider", () => {
-  it("extracts Open Graph metadata from an HTML response", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(
-        '<meta property="og:title" content="One-pot pasta"><meta property="og:description" content="A quick dinner"><meta property="og:image" content="https://cdn.example.com/pasta.jpg">',
-        { status: 200, headers: { "Content-Type": "text/html" } },
+  it("rejects redirects to unrelated HTTPS hosts", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(null, {
+          status: 302,
+          headers: { Location: "https://example.com/private" },
+        }),
+      );
+    await expect(
+      createHttpMetadataProvider(fetcher).fetch(
+        "https://www.instagram.com/p/1",
       ),
-    );
+    ).resolves.toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fetch supported hosts on a nonstandard port", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(
+      createHttpMetadataProvider(fetcher).fetch(
+        "https://www.instagram.com:8443/p/1",
+      ),
+    ).resolves.toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("returns a fallback when the response body stalls past the timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const body = new ReadableStream<Uint8Array>({ start() {} });
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          new Response(body, { headers: { "content-type": "text/html" } }),
+        );
+      const result = createHttpMetadataProvider(fetcher).fetch(
+        "https://instagram.com/p/1",
+      );
+      await vi.advanceTimersByTimeAsync(8000);
+      await expect(result).resolves.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 1500);
+  it("extracts Open Graph metadata from an HTML response", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(
+          '<meta property="og:title" content="One-pot pasta"><meta property="og:description" content="A quick dinner"><meta property="og:image" content="https://cdn.example.com/pasta.jpg">',
+          { status: 200, headers: { "Content-Type": "text/html" } },
+        ),
+      );
 
     const provider = createHttpMetadataProvider(fetcher);
 
@@ -44,22 +91,25 @@ describe("createHttpMetadataProvider", () => {
     );
   });
 
-  it.each(["http://127.0.0.1/admin", "http://169.254.169.254/latest/meta-data"])(
+  it.each([
+    "http://127.0.0.1/admin",
+    "http://169.254.169.254/latest/meta-data",
+  ])(
     "does not follow redirects to private or local addresses: %s",
     async (location) => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(null, {
-        status: 302,
-        headers: { Location: location },
-      }),
-    );
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(null, {
+          status: 302,
+          headers: { Location: location },
+        }),
+      );
 
-    const provider = createHttpMetadataProvider(fetcher);
+      const provider = createHttpMetadataProvider(fetcher);
 
-    await expect(
-      provider.fetch("https://www.facebook.com/share/recipe123"),
-    ).resolves.toBeNull();
-    expect(fetcher).toHaveBeenCalledTimes(1);
+      await expect(
+        provider.fetch("https://www.facebook.com/share/recipe123"),
+      ).resolves.toBeNull();
+      expect(fetcher).toHaveBeenCalledTimes(1);
     },
   );
 });

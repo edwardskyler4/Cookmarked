@@ -24,3 +24,6 @@ verify_jwt = true
 # Gateway verification supplements the shared verified-user boundary.
 [functions.temp_recipes]
 verify_jwt = true
+
+[functions.capture]
+verify_jwt = true

@@ -19,6 +19,7 @@ export interface RecipeInput {
   url?: string;
   mediaType?: string;
   thumbnailUrl?: string;
+  authorName?: string;
   nutritionInfo?: string;
 }
 

@@ -1,6 +1,10 @@
 import type { SharedLink } from "../domain/models/SharedLink";
 
-const closingBrackets: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
+const closingBrackets: Record<string, string> = {
+  "(": ")",
+  "[": "]",
+  "{": "}",
+};
 
 function extractTextUrl(text: string): string {
   const links = [...text.matchAll(/https?:\/\/[^\s<>"']+/gi)];
@@ -20,7 +24,7 @@ function extractTextUrl(text: string): string {
 
     if (closingBrackets[character]) {
       expectedClosings.push(closingBrackets[character]);
-        } else if (character === expectedClosings[expectedClosings.length - 1]) {
+    } else if (character === expectedClosings[expectedClosings.length - 1]) {
       const wasWrapperClosing = expectedClosings.length <= wrapper.length;
       expectedClosings.pop();
 
@@ -60,4 +64,39 @@ export function readSharedLink(address: string): SharedLink | null {
     url: url || extractTextUrl(text),
     text,
   };
+}
+
+const pendingShareKey = "cookmarked.pendingShare";
+
+export function loadPendingSharedLink(address: string): SharedLink | null {
+  const incoming = readSharedLink(address);
+  try {
+    if (incoming) {
+      sessionStorage.setItem(pendingShareKey, JSON.stringify(incoming));
+      return incoming;
+    }
+    const stored: unknown = JSON.parse(
+      sessionStorage.getItem(pendingShareKey) ?? "null",
+    );
+    if (
+      stored &&
+      typeof stored === "object" &&
+      "url" in stored &&
+      "text" in stored &&
+      typeof stored.url === "string" &&
+      typeof stored.text === "string"
+    )
+      return stored as SharedLink;
+  } catch {
+    return incoming;
+  }
+  return null;
+}
+
+export function clearPendingSharedLink(): void {
+  try {
+    sessionStorage.removeItem(pendingShareKey);
+  } catch {
+    /* Storage is optional. */
+  }
 }

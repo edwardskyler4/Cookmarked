@@ -5,5 +5,6 @@ export const endpointPolicies = {
   recipes_save: { access: "user", methods: ["POST"] },
   temp_recipes: { access: "user", methods: ["GET", "DELETE"] },
   recipe_metadata: { access: "user", methods: ["POST"] },
+  capture: { access: "user", methods: ["POST"] },
 } as const;
 export type UserEndpoint = Exclude<keyof typeof endpointPolicies, "auth">;

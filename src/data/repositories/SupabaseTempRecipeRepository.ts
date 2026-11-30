@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TempRecipe } from "../../domain/models/TempRecipe";
 import type { TempRecipeRepository } from "../../domain/repositories/TempRecipeRepository";
+import { functionFailure } from "../functionFailure";
 
 export class SupabaseTempRecipeRepository implements TempRecipeRepository {
   constructor(private readonly client: SupabaseClient) {}
@@ -10,7 +11,9 @@ export class SupabaseTempRecipeRepository implements TempRecipeRepository {
       method: "GET",
     });
     if (error || !Array.isArray(data))
-      throw new Error(`Unable to load temporary recipes: ${error?.message ?? "unknown error"}`);
+      throw new Error(
+        `Unable to load temporary recipes: ${error?.message ?? "unknown error"}`,
+      );
     return data as TempRecipe[];
   }
 
@@ -23,31 +26,32 @@ export class SupabaseTempRecipeRepository implements TempRecipeRepository {
       throw new Error(`Unable to remove temporary recipe: ${error.message}`);
   }
 
-  async capture(url: string, shareText?: string): Promise<TempRecipe> {
+  async capture(
+    url: string,
+    sharedText = "",
+  ): Promise<TempRecipe & { duplicate?: boolean }> {
     const { data, error } = await this.client.functions.invoke("capture", {
-      body: { url, ...(shareText?.trim() ? { text: shareText.trim() } : {}) },
+      body: { url, ...(sharedText ? { sharedText } : {}) },
     });
-    if (error || !data?.capture) {
-      let detail = error?.message ?? "unknown error";
-      if (error?.context instanceof Response) {
-        try {
-          const body = await error.context.clone().json();
-          if (typeof body?.code === "string") detail = `${detail} (${body.code})`;
-        } catch {
-          // Keep the SDK error when the function did not return JSON.
-        }
-      }
-      throw new Error(`Unable to capture recipe: ${detail}`);
+    if (error) {
+      const { code } = await functionFailure(error);
+      throw new Error(`Unable to capture recipe: ${code}`);
     }
+    if (!data?.capture || typeof data.duplicate !== "boolean")
+      throw new Error("Unable to capture recipe: unavailable");
     const capture = data.capture;
     return {
       recipeId: capture.captureId,
       title: capture.title,
       text: capture.description,
+      sharedText: capture.sharedText,
+      authorName: capture.authorName,
+      externalPostId: capture.externalPostId,
       sharedFromPlatform: capture.platform,
       url: capture.canonicalUrl,
       mediaType: capture.mediaType,
       thumbnailUrl: capture.thumbnailUrl,
+      ...(data.duplicate ? { duplicate: true } : {}),
     };
   }
 }
