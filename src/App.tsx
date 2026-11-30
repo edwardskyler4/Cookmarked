@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import PlannerPage from "./ui/routes/PlannerPage";
 import ImportPage from "./ui/routes/ImportPage";
 import SettingsPage from "./ui/routes/SettingsPage";
@@ -17,6 +17,9 @@ import { convertTempRecipe } from "./services/convertTempRecipe";
 import type { RecipeMetadataService } from "./services/recipeMetadataService";
 import RecipeDetailsPage from "./ui/routes/RecipeDetailsPage";
 
+import type { ShareTargetService } from "./services/shareTargetService";
+import { captureLink } from "./services/captureService";
+import type { SharedLink } from "./domain/models/SharedLink";
 
 const filters = ["All recipes", "Breakfast", "Dinner", "Dessert"];
 const pageLabels = {
@@ -32,6 +35,16 @@ const navigation = [
   ["add", "Add"],
   ["settings", "Settings"],
 ] as const;
+
+function captureErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.endsWith("shared_text_too_long"))
+    return "Share text is too long. Use 10,000 characters or fewer.";
+  if (error instanceof Error && error.message.endsWith("description_too_long"))
+    return "The post preview is too long to import.";
+  if (error instanceof Error && error.message.endsWith("payload_too_large"))
+    return "The shared content is too large to import.";
+  return "Unable to import that link. Check the URL and try again.";
+}
 
 function SearchIcon() {
   return (
@@ -81,6 +94,8 @@ function SignedInApp({
   recipeReader,
   tempRecipeRepository,
   onImportUrl,
+  pendingShare,
+  onShareHandled,
 }: {
   recipeService: RecipeService;
   recipeMetadataService: RecipeMetadataService;
@@ -93,29 +108,35 @@ function SignedInApp({
   onSaveDarkMode: (darkMode: boolean) => void;
   recipeReader: RecipeReader;
   tempRecipeRepository?: TempRecipeRepository;
-  onImportUrl: (url: string) => void | Promise<void>;
+  onImportUrl?: (url: string) => void | Promise<void>;
+  pendingShare?: SharedLink | null;
+  onShareHandled?: () => void;
 }) {
-  const [page, setPage] = useState<Page>("home");
-  const [selectedRecipeId, setSelectedRecipeId] =
-  useState<number | null>(null);
+  const [page, setPage] = useState<Page>(
+    pendingShare && tempRecipeRepository?.capture ? "add" : "home",
+  );
+  const [selectedRecipeId, setSelectedRecipeId] = useState<number | null>(null);
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [selectedFilter, setSelectedFilter] = useState("All recipes");
   const selectedRecipe =
-  recipes.find(
-    (recipe) => recipe.recipeId === selectedRecipeId
-  ) ?? null;
+    recipes.find((recipe) => recipe.recipeId === selectedRecipeId) ?? null;
   const [recipesLoading, setRecipesLoading] = useState(true);
   const [recipesError, setRecipesError] = useState<string | null>(null);
   const [tempRecipes, setTempRecipes] = useState<TempRecipe[]>([]);
-  const [selectedTempRecipeId, setSelectedTempRecipeId] = useState<number | null>(null);
-  const [openRecipeMenuId, setOpenRecipeMenuId] =
-  useState<number | null>(null);
-  const [deletingRecipeId, setDeletingRecipeId] =
-    useState<number | null>(null);
+  const [importPending, setImportPending] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const shareRequest = useRef<Promise<
+    TempRecipe & { duplicate?: boolean }
+  > | null>(null);
+  const [selectedTempRecipeId, setSelectedTempRecipeId] = useState<
+    number | null
+  >(null);
+  const [openRecipeMenuId, setOpenRecipeMenuId] = useState<number | null>(null);
+  const [deletingRecipeId, setDeletingRecipeId] = useState<number | null>(null);
 
-  const [deleteError, setDeleteError] =
-    useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   useEffect(() => {
     if (openRecipeMenuId === null) {
       return;
@@ -164,7 +185,7 @@ function SignedInApp({
 
   async function handleDeleteRecipe(recipe: Recipe) {
     const confirmed = window.confirm(
-      `Are you sure you want to delete "${recipe.title}"? This cannot be undone.`
+      `Are you sure you want to delete "${recipe.title}"? This cannot be undone.`,
     );
 
     if (!confirmed) {
@@ -183,24 +204,19 @@ function SignedInApp({
       await recipeReader.delete(recipe.recipeId);
 
       setRecipes((currentRecipes) =>
-        currentRecipes.filter(
-          (item) => item.recipeId !== recipe.recipeId
-        )
+        currentRecipes.filter((item) => item.recipeId !== recipe.recipeId),
       );
 
       setSelectedRecipeId((currentId) =>
-        currentId === recipe.recipeId ? null : currentId
+        currentId === recipe.recipeId ? null : currentId,
       );
     } catch (error) {
       console.error("Unable to delete recipe:", error);
-      setDeleteError(
-        "Unable to delete this recipe. Please try again."
-      );
+      setDeleteError("Unable to delete this recipe. Please try again.");
     } finally {
       setDeletingRecipeId(null);
     }
   }
-
 
   useEffect(() => {
     void reloadRecipes();
@@ -209,7 +225,7 @@ function SignedInApp({
   useEffect(() => {
     let active = true;
     if (!tempRecipeRepository) return;
-    tempRecipeRepository
+    void tempRecipeRepository
       .list()
       .then((nextTempRecipes) => {
         if (active) setTempRecipes(nextTempRecipes);
@@ -221,6 +237,68 @@ function SignedInApp({
       active = false;
     };
   }, [tempRecipeRepository]);
+
+  const reloadTempRecipes = useCallback(async () => {
+    if (!tempRecipeRepository) return;
+    setTempRecipes(await tempRecipeRepository.list());
+  }, [tempRecipeRepository]);
+
+  useEffect(() => {
+    if (!pendingShare?.url || !tempRecipeRepository?.capture) return;
+    let active = true;
+    setImportPending(true);
+    setImportError(null);
+    setImportSuccess(null);
+    const request =
+      shareRequest.current ??
+      captureLink(tempRecipeRepository, pendingShare.url, pendingShare.text);
+    shareRequest.current = request;
+    request
+      .then(async (result) => {
+        if (!active) return;
+        await reloadTempRecipes();
+        setImportSuccess(
+          result.duplicate
+            ? "This link is already in your inbox."
+            : "Link added to your inbox.",
+        );
+        onShareHandled?.();
+      })
+      .catch((error: unknown) => {
+        if (active) setImportError(captureErrorMessage(error));
+      })
+      .finally(() => {
+        if (shareRequest.current === request) shareRequest.current = null;
+        if (active) setImportPending(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [pendingShare, reloadTempRecipes, tempRecipeRepository, onShareHandled]);
+
+  async function captureManualUrl(url: string, sharedText: string) {
+    if (tempRecipeRepository?.capture) {
+      setImportPending(true);
+      setImportError(null);
+      setImportSuccess(null);
+      try {
+        const result = await captureLink(tempRecipeRepository, url, sharedText);
+        await reloadTempRecipes();
+        if (pendingShare) onShareHandled?.();
+        setImportSuccess(
+          result.duplicate
+            ? "This link is already in your inbox."
+            : "Link added to your inbox.",
+        );
+      } catch (error) {
+        setImportError(captureErrorMessage(error));
+      } finally {
+        setImportPending(false);
+      }
+      return;
+    }
+    await onImportUrl?.(url);
+  }
   const [displayName, setDisplayName] = useState("");
 
   useEffect(() => {
@@ -300,13 +378,15 @@ function SignedInApp({
                 )}
                 {recipesLoading && <p role="status">Loading your recipes...</p>}
                 {recipesError && <p role="alert">{recipesError}</p>}
-                {!recipesLoading && !recipesError && filteredRecipes.length === 0 && (
-                  <p>
-                    {recipes.length === 0
-                      ? "No recipes saved yet."
-                      : `No ${selectedFilter.toLowerCase()} recipes found.`}
-                  </p>
-                )}
+                {!recipesLoading &&
+                  !recipesError &&
+                  filteredRecipes.length === 0 && (
+                    <p>
+                      {recipes.length === 0
+                        ? "No recipes saved yet."
+                        : `No ${selectedFilter.toLowerCase()} recipes found.`}
+                    </p>
+                  )}
                 {filteredRecipes.map((recipe, index) => (
                   <article className="recipe-card" key={recipe.recipeId}>
                     <button
@@ -319,17 +399,17 @@ function SignedInApp({
                         className="recipe-image-placeholder"
                         aria-hidden="true"
                       >
-                      {index === 0 && <img src="/logo.jpg" alt="" />}
-                    </div>
-                    <div className="recipe-card-content">
-                      <p className="recipe-kicker">
-                        {index === 0 ? "Featured recipe" : "Saved recipe"}
-                      </p>
-                      <h2>{recipe.title}</h2>
-                      <p className="recipe-meta">
-                        Prep time · {recipe.prepTime ?? "Not set"}
-                      </p>
-                    </div>
+                        {index === 0 && <img src="/logo.jpg" alt="" />}
+                      </div>
+                      <div className="recipe-card-content">
+                        <p className="recipe-kicker">
+                          {index === 0 ? "Featured recipe" : "Saved recipe"}
+                        </p>
+                        <h2>{recipe.title}</h2>
+                        <p className="recipe-meta">
+                          Prep time · {recipe.prepTime ?? "Not set"}
+                        </p>
+                      </div>
                     </button>
                     <div className="recipe-menu-container">
                       <button
@@ -341,7 +421,7 @@ function SignedInApp({
                           setOpenRecipeMenuId(
                             openRecipeMenuId === recipe.recipeId
                               ? null
-                              : recipe.recipeId
+                              : recipe.recipeId,
                           )
                         }
                       >
@@ -350,7 +430,6 @@ function SignedInApp({
 
                       {openRecipeMenuId === recipe.recipeId && (
                         <div className="recipe-dropdown">
-                          
                           <button
                             type="button"
                             className="recipe-delete-button"
@@ -364,7 +443,6 @@ function SignedInApp({
                               ? "Deleting..."
                               : "Delete recipe"}
                           </button>
-
                         </div>
                       )}
                     </div>
@@ -389,6 +467,15 @@ function SignedInApp({
                 >
                   <p className="eyebrow">Import inbox</p>
                   <h2 id="import-inbox-heading">Imported recipes:</h2>
+                  {importPending && <p role="status">Importing shared link…</p>}
+                  {importError && <p role="alert">{importError}</p>}
+                  {importSuccess && <p role="status">{importSuccess}</p>}
+                  {pendingShare && !pendingShare.url && (
+                    <p role="status">
+                      Shared text retained. Add the original post URL to import
+                      it.
+                    </p>
+                  )}
                   {tempRecipes.length === 0 ? (
                     <p>No imported recipes waiting for review.</p>
                   ) : (
@@ -417,14 +504,13 @@ function SignedInApp({
                       event.preventDefault();
                       const form = event.currentTarget;
                       const url = new FormData(form).get("recipeUrl");
+                      const shareText = new FormData(form).get("shareText");
                       if (typeof url === "string") {
                         const trimmedUrl = url.trim();
-                        console.log(
-                          "[Cookmarked] Received recipe URL:",
+                        void captureManualUrl(
                           trimmedUrl,
-                          "Planned action: create a temporary recipe for review.",
+                          typeof shareText === "string" ? shareText : "",
                         );
-                        void onImportUrl(trimmedUrl);
                       }
                     }}
                   >
@@ -433,12 +519,26 @@ function SignedInApp({
                       <input
                         type="url"
                         name="recipeUrl"
+                        defaultValue={pendingShare?.url ?? ""}
                         placeholder="https://example.com/recipe"
                         required
                       />
                     </label>
-                    <button className="filter-chip active" type="submit">
-                      Import URL
+                    <label className="editor-field">
+                      <span>Share text (optional)</span>
+                      <textarea
+                        name="shareText"
+                        defaultValue={pendingShare?.text ?? ""}
+                        rows={3}
+                        placeholder="Add any text that came with the shared link"
+                      />
+                    </label>
+                    <button
+                      className="filter-chip active"
+                      type="submit"
+                      disabled={importPending}
+                    >
+                      {importPending ? "Importing..." : "Import URL"}
                     </button>
                   </form>
                 </section>
@@ -513,7 +613,8 @@ export default function App({
   recipeMetadataService,
   recipeReader = emptyRecipeReader,
   tempRecipeRepository,
-  onImportUrl = () => {},
+  onImportUrl,
+  shareTargetService,
 }: {
   authService: AuthService;
   profileService?: ProfileService;
@@ -522,6 +623,7 @@ export default function App({
   recipeReader?: RecipeReader;
   tempRecipeRepository?: TempRecipeRepository;
   onImportUrl?: (url: string) => void | Promise<void>;
+  shareTargetService?: ShareTargetService;
 }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -529,6 +631,17 @@ export default function App({
   const [attempt, setAttempt] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
+  const [pendingShare, setPendingShare] = useState<SharedLink | null>(() => {
+    return shareTargetService?.load() ?? null;
+  });
+
+  const clearPendingShare = useCallback(() => {
+    setPendingShare(null);
+    shareTargetService?.clear();
+    const url = new URL(window.location.href);
+    url.search = "";
+    window.history.replaceState({}, "", `${url.pathname}${url.hash}`);
+  }, [shareTargetService]);
 
   useEffect(() => {
     let active = true;
@@ -599,6 +712,8 @@ export default function App({
           recipeReader={recipeReader}
           tempRecipeRepository={tempRecipeRepository}
           onImportUrl={onImportUrl}
+          pendingShare={pendingShare}
+          onShareHandled={clearPendingShare}
         />
       </>
     );

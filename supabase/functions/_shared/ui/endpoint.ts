@@ -8,6 +8,7 @@ const operations = {
   recipes_save: "Unable to save recipe",
   temp_recipes: "Unable to access temporary recipes",
   recipe_metadata: "Unable to retrieve recipe metadata",
+  capture: "Unable to capture recipe link",
 } as const;
 function endpoint(
   name: keyof typeof endpointPolicies,

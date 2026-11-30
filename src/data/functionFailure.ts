@@ -2,11 +2,14 @@
 const errorStatuses: Record<string, number> = {
   invalid_input: 400,
   invalid_json: 400,
+  payload_too_large: 413,
   invalid_username: 400,
   weak_password: 400,
   missing_url: 400,
   invalid_source_url: 400,
+  invalid_url: 400,
   unsupported_platform: 400,
+  unsupported_host: 400,
   unauthorized: 401,
   invalid_credentials: 401,
   forbidden: 403,
@@ -16,6 +19,8 @@ const errorStatuses: Record<string, number> = {
   username_taken: 409,
   rate_limited: 429,
   unavailable: 503,
+  shared_text_too_long: 400,
+  description_too_long: 400,
 };
 export async function functionFailure(error: {
   context?: unknown;

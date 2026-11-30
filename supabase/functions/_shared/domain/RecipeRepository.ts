@@ -12,6 +12,7 @@ export interface RecipeInput {
   description: string;
   sharedFromPlatform: string;
   thumbnailUrl: string;
+  authorName?: string;
 }
 
 export interface RecipeRepository {

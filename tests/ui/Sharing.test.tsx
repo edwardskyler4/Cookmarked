@@ -1,11 +1,28 @@
 // @vitest-environment jsdom
 import { fakeRecipeMetadataService } from "../fakes/recipeMetadataService";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 import { AuthenticationError } from "../../src/domain/models/AuthUser";
 import { fakeAuthService, signedInUser } from "../fakes/authService";
 import { fakeRecipeService } from "../fakes/recipeService";
+import {
+  clearPendingSharedLink,
+  loadPendingSharedLink,
+} from "../../src/data/browserShareTarget";
+import { createShareTargetService } from "../../src/services/shareTargetService";
+
+const shareTargetService = createShareTargetService({
+  load: () => loadPendingSharedLink(window.location.href),
+  clear: clearPendingSharedLink,
+});
 
 const sourceUrl =
   "https://www.instagram.com/p/recipe/?a=1&b=two%20words#details";
@@ -22,7 +39,97 @@ function setIncomingShare(parameters: Record<string, string> = sharedLink) {
 beforeEach(() => setIncomingShare());
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   window.history.replaceState(null, "", "/");
+});
+
+it("captures the shared URL after login and clears the query on success", async () => {
+  const capture = vi.fn().mockResolvedValue({ recipeId: 4, title: "Pasta" });
+  const repository = {
+    capture,
+    list: vi.fn().mockResolvedValue([]),
+    remove: vi.fn(),
+  };
+  render(
+    <StrictMode>
+      <App
+        authService={fakeAuthService(null).service}
+        recipeService={fakeRecipeService()}
+        recipeMetadataService={fakeRecipeMetadataService()}
+        tempRecipeRepository={repository}
+        shareTargetService={shareTargetService}
+      />
+    </StrictMode>,
+  );
+  await screen.findByRole("heading", { name: "Login" });
+  expect(capture).not.toHaveBeenCalled();
+  enterCredentials();
+  fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+  await waitFor(() => expect(window.location.search).toBe(""));
+  expect(capture).toHaveBeenCalledTimes(1);
+  expect(capture).toHaveBeenCalledWith(sharedLink.url, sharedLink.text);
+});
+
+it("retains share text for retry after a failed capture", async () => {
+  const capture = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ recipeId: 4, title: "Pasta" });
+  const repository = {
+    capture,
+    list: vi.fn().mockResolvedValue([]),
+    remove: vi.fn(),
+  };
+  render(
+    <App
+      authService={fakeAuthService().service}
+      recipeService={fakeRecipeService()}
+      recipeMetadataService={fakeRecipeMetadataService()}
+      tempRecipeRepository={repository}
+      shareTargetService={shareTargetService}
+    />,
+  );
+  await screen.findByRole("alert");
+  expect(window.location.search).not.toBe("");
+  expect(
+    (screen.getByLabelText("Share text (optional)") as HTMLTextAreaElement)
+      .value,
+  ).toBe(sharedLink.text);
+  fireEvent.click(screen.getByRole("button", { name: "Import URL" }));
+  await waitFor(() => expect(window.location.search).toBe(""));
+  expect(capture).toHaveBeenLastCalledWith(sharedLink.url, sharedLink.text);
+});
+
+it("asks for a URL and retains the shared text when a share has multiple links", async () => {
+  const text = "Try https://instagram.com/p/1 and https://instagram.com/p/2";
+  setIncomingShare({ text });
+  const capture = vi.fn().mockResolvedValue({ recipeId: 4, title: "Pasta" });
+  const repository = {
+    capture,
+    list: vi.fn().mockResolvedValue([]),
+    remove: vi.fn(),
+  };
+  render(
+    <App
+      authService={fakeAuthService().service}
+      recipeService={fakeRecipeService()}
+      recipeMetadataService={fakeRecipeMetadataService()}
+      tempRecipeRepository={repository}
+      shareTargetService={shareTargetService}
+    />,
+  );
+  await screen.findByText(/Shared text retained/);
+  expect(capture).not.toHaveBeenCalled();
+  expect(
+    (screen.getByLabelText("Share text (optional)") as HTMLTextAreaElement)
+      .value,
+  ).toBe(text);
+  fireEvent.change(screen.getByLabelText("Recipe URL"), {
+    target: { value: "https://instagram.com/p/1" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Import URL" }));
+  await waitFor(() => expect(window.location.search).toBe(""));
+  expect(capture).toHaveBeenCalledWith("https://instagram.com/p/1", text);
 });
 
 function renderApp(

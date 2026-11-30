@@ -101,4 +101,109 @@ describe("captureLink", () => {
       title: "Imported recipe",
     });
   });
+
+  it("preserves shared text separately when metadata is unavailable", async () => {
+    const repo = repository();
+    const provider: CaptureMetadataProvider = {
+      fetch: vi.fn().mockResolvedValue(null),
+    };
+
+    await captureLink(
+      repo,
+      provider,
+      "authenticated-user",
+      "https://www.facebook.com/share/recipe123",
+      "Try this recipe this weekend!",
+    );
+
+    expect(repo.save).toHaveBeenCalledWith({
+      authUserId: "authenticated-user",
+      canonicalUrl: "https://www.facebook.com/share/recipe123",
+      platform: "Facebook",
+      title: "Imported recipe",
+      sharedText: "Try this recipe this weekend!",
+    });
+  });
+
+  it("stores shared text separately from the metadata description and bounds titles by Unicode characters", async () => {
+    const repo: CaptureRepository = {
+      findByCanonicalUrl: vi.fn().mockResolvedValue(null),
+      save: vi
+        .fn()
+        .mockImplementation(async (capture) => ({ captureId: 3, ...capture })),
+    };
+    const provider: CaptureMetadataProvider = {
+      fetch: vi.fn().mockResolvedValue({
+        title: "🍲".repeat(50),
+        description: "Preview caption",
+        authorName: "Chef",
+        externalPostId: "post-1",
+      }),
+    };
+
+    const result = await captureLink(
+      repo,
+      provider,
+      "owner",
+      "https://instagram.com/p/1",
+      "Shared note",
+    );
+
+    expect(result.capture.title).toBe("🍲".repeat(45));
+    expect(result.capture.description).toBe("Preview caption");
+    expect(result.capture.sharedText).toBe("Shared note");
+    expect(result.capture.authorName).toBe("Chef");
+    expect(result.capture.externalPostId).toBe("post-1");
+  });
+
+  it("rejects oversized shared text instead of truncating it", async () => {
+    const repo: CaptureRepository = {
+      findByCanonicalUrl: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+    };
+    await expect(
+      captureLink(
+        repo,
+        { fetch: vi.fn() },
+        "owner",
+        "https://instagram.com/p/1",
+        "x".repeat(10_001),
+      ),
+    ).rejects.toThrow("shared_text_too_long");
+  });
+
+  it("reports a duplicate found by the atomic save operation", async () => {
+    const existing = {
+      captureId: 9,
+      authUserId: "owner",
+      canonicalUrl: "https://instagram.com/p/1",
+      platform: "Instagram" as const,
+      title: "Existing",
+    };
+    const repo = {
+      findByCanonicalUrl: vi.fn().mockResolvedValue(null),
+      save: vi.fn().mockResolvedValue({ duplicate: true, capture: existing }),
+    };
+    await expect(
+      captureLink(
+        repo,
+        { fetch: vi.fn().mockResolvedValue(null) },
+        "owner",
+        existing.canonicalUrl,
+      ),
+    ).resolves.toEqual({ duplicate: true, capture: existing });
+  });
+
+  it("preserves metadata description whitespace", async () => {
+    const repo = repository();
+    await captureLink(
+      repo,
+      { fetch: vi.fn().mockResolvedValue({ description: "  Caption\n" }) },
+      "owner",
+      "https://instagram.com/p/1",
+    );
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "  Caption\n" }),
+    );
+  });
 });

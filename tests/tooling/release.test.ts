@@ -76,6 +76,7 @@ describe("release safety", () => {
     expect(commands.slice(2).map((command) => command.args)).toEqual(
       [
         "auth",
+        "capture",
         "recipe_metadata",
         "recipes",
         "recipes_save",
