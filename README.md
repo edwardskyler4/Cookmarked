@@ -518,3 +518,7 @@ pnpm deploy
 
 - Long names need to be truncated so more details dots can show
 - Fix dark mode
+- Negative prep time
+- Unable to delete recipe error on homepage delete
+- remove the delete recipe button from planner
+- connect planner to recipes database
