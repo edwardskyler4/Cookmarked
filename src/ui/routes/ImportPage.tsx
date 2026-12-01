@@ -110,6 +110,11 @@ export default function ImportPage({
         )
           nextErrors.servingSize = servingsMessage;
       } else if (
+        field.name === "prepTime" &&
+        /[-−]\s*\d/.test(field.value)
+      ) {
+        nextErrors.prepTime = "Prep time cannot be negative.";
+      } else if (
         (field.name === "title" || field.name === "prepTime") &&
         field.value.trim().length > 45
       ) {

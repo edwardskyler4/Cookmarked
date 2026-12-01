@@ -19,6 +19,24 @@ const repository = () => ({
 });
 
 describe("createRecipe", () => {
+  it.each(["-5 min", "-30", "1 hour -15 min"])(
+    "rejects negative prep time %s",
+    async (prepTime) => {
+      const repo = repository();
+
+      await expect(
+        createRecipe(repo, "user", {
+          ...input,
+          prepTime,
+        }),
+      ).rejects.toMatchObject({
+        code: "invalid_input",
+        field: "prepTime",
+      });
+
+      expect(repo.insert).not.toHaveBeenCalled();
+    },
+  );
   it("creates a recipe for the verified account rather than a supplied owner", async () => {
     const repo = repository();
     expect(
@@ -226,3 +244,4 @@ it.each(["url", "thumbnailUrl"])(
     );
   },
 );
+

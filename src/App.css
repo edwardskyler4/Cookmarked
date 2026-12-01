@@ -48,22 +48,24 @@ button {
   padding: 0;
 }
 .page-shell.dark-theme {
-  --color-ink: #f5f3eb;
-  --color-page: #121714;
-  --color-surface: #202a25;
-  --color-white: #29342e;
-  --color-placeholder: #3c4941;
-  --color-muted: #c0c9c3;
-  --color-body-muted: #b8c2ba;
-  --color-nav-muted: #b8c2ba;
-  --color-placeholder-text: #b1bcb5;
-  --color-chip-border: #65746a;
-  --color-nav-surface: rgba(32, 42, 37, 0.96);
+  --color-ink: #f4f4f5;
+  --color-page: #121212;
+  --color-surface: #181818;
+  --color-white: #242424;
+  --color-placeholder: #303030;
+  --color-muted: #a3a3a3;
+  --color-body-muted: #b4b4b4;
+  --color-nav-muted: #a3a3a3;
+  --color-placeholder-text: #999999;
+  --color-chip-border: #3d3d3d;
+  --color-nav-surface: rgba(24, 24, 24, 0.97);
+
+  --color-accent: #b5c9ad;
+  --color-accent-hover: #c8d8c2;
+  --color-accent-ink: #202420;
+
   background: var(--color-page);
   color: var(--color-ink);
-}
-
-.page-shell.dark-theme {
   color-scheme: dark;
 }
 
@@ -275,6 +277,9 @@ h1 {
 .recipe-card h2 {
   margin: 8px 0 14px;
   font-size: 1.05rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .more-button {
   align-self: start;
@@ -284,6 +289,7 @@ h1 {
   font-size: 1.1rem;
   letter-spacing: 0.12em;
   cursor: pointer;
+  white-space: nowrap;
 }
 .bottom-nav {
   position: fixed;
@@ -338,25 +344,31 @@ h1 {
   .page-shell {
     padding: 28px;
   }
+
   .app-shell {
-    max-width: 900px;
+    max-width: 1200px;
     min-height: calc(100vh - 56px);
     margin: auto;
     border: 1px solid var(--color-ink);
     border-radius: 28px;
   }
+
   .bottom-nav {
     right: auto;
     bottom: 28px;
     left: 50%;
-    width: min(844px, calc(100% - 56px));
+    width: min(1144px, calc(100% - 56px));
     transform: translateX(-50%);
     border: 1px solid var(--color-ink);
     border-radius: 18px;
     overflow: hidden;
   }
+
   .recipe-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, 420px), 1fr)
+    );
   }
 }
 
@@ -983,6 +995,7 @@ button:disabled {
   gap: 13px;
   align-items: center;
   width: 100%;
+  min-width: 0;
   min-height: 92px;
   padding: 0;
   border: 0;
@@ -1008,6 +1021,7 @@ button:disabled {
 .recipe-details h2 {
   font-size: 1.8rem;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .recipe-details h3 {
@@ -1031,6 +1045,7 @@ button:disabled {
 
 .recipe-menu-container {
   position: relative;
+  min-width: 32px;
 }
 
 .recipe-dropdown {
@@ -1067,3 +1082,157 @@ button:disabled {
   margin-bottom: 12px;
 }
 
+.recipe-card-content {
+  min-width: 0;
+  overflow: hidden;
+}
+
+
+/* =========================================
+   Dark mode component styling
+   ========================================= */
+
+/* Header and navigation */
+
+.dark-theme .app-header,
+.dark-theme .bottom-nav {
+  border-color: var(--color-chip-border);
+}
+
+.dark-theme .bottom-nav {
+  backdrop-filter: blur(12px);
+}
+
+.dark-theme .nav-item.active {
+  color: var(--color-accent);
+}
+
+/* Recipe cards */
+
+.dark-theme .recipe-card {
+  background: var(--color-white);
+  border: 1px solid var(--color-chip-border);
+  border-radius: 14px;
+  box-shadow: none;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.dark-theme .recipe-card:hover {
+  background: #2c2c2c;
+  border-color: #555555;
+}
+
+.dark-theme .recipe-image-placeholder img {
+  mix-blend-mode: normal;
+}
+
+/* Search bar */
+
+.dark-theme .search-bar {
+  background: var(--color-white);
+  border-color: var(--color-chip-border);
+  border-radius: 12px;
+}
+
+.dark-theme .search-bar:focus-within {
+  border-color: var(--color-accent);
+}
+
+/* Filters */
+
+.dark-theme .filter-chip {
+  background: var(--color-white);
+  color: var(--color-body-muted);
+  border-color: var(--color-chip-border);
+}
+
+.dark-theme .filter-chip.active {
+  background: #e4e4e7;
+  color: #181818;
+  border-color: transparent;
+}
+
+/* Planner */
+
+.dark-theme .calendar-tabs button.active {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  border-color: var(--color-accent);
+}
+
+.dark-theme .planner-day {
+  background: var(--color-white);
+  border-color: var(--color-chip-border);
+  border-radius: 14px;
+}
+
+.dark-theme .planner-day h3 {
+  border-color: var(--color-chip-border);
+}
+
+.dark-theme .planner-meal {
+  border-color: var(--color-chip-border);
+  border-radius: 10px;
+}
+
+.dark-theme .planner-meal:hover {
+  background: #2c2c2c;
+  border-color: #555555;
+}
+
+/* Primary buttons */
+
+.dark-theme .add-recipe button,
+.dark-theme .save-settings-button:not(:disabled) {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  border-color: var(--color-accent);
+}
+
+.dark-theme .add-recipe button:hover,
+.dark-theme .save-settings-button:not(:disabled):hover {
+  background: var(--color-accent-hover);
+}
+
+/* Disabled buttons */
+
+.dark-theme .save-settings-button:disabled {
+  border-color: var(--color-chip-border);
+  background: var(--color-placeholder);
+  color: var(--color-muted);
+}
+
+/* Recipe menu */
+
+.dark-theme .recipe-menu-container {
+  color: var(--color-muted);
+}
+
+.dark-theme .more-button:hover {
+  color: var(--color-ink);
+}
+
+/* Error messages */
+
+.dark-theme .recipe-delete-button,
+.dark-theme .recipe-delete-error,
+.dark-theme .auth-panel [role="alert"],
+.dark-theme .auth-notice {
+  color: #ffb4ab;
+}
+
+/* Input placeholders */
+
+.dark-theme input::placeholder,
+.dark-theme textarea::placeholder {
+  color: var(--color-placeholder-text);
+}
+
+/* Keyboard accessibility */
+
+.dark-theme :focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
