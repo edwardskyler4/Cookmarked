@@ -43,17 +43,17 @@ export default function SettingsPage({
   const panelStyle = {
     display: "grid",
     gap: "24px",
-    background: darkModeDraft ? "#202a25" : "#fff",
-    color: darkModeDraft ? "#f7f5ed" : "#1e1e1e",
+    background: "var(--color-surface)",
+    color: "var(--color-ink)",
   } as const;
 
   const inputStyle = {
     width: "100%",
-    border: "1px solid #aaa",
+    border: "1px solid var(--color-chip-border)",
     borderRadius: "10px",
     padding: "12px",
-    background: darkModeDraft ? "#303b35" : "#fff",
-    color: darkModeDraft ? "#f7f5ed" : "#1e1e1e",
+    background: "var(--color-white)",
+    color: "var(--color-ink)",
   } as const;
 
   return (
@@ -73,7 +73,7 @@ export default function SettingsPage({
             Username
           </h3>
           <p style={{ margin: 0 }}>{username || "Username not set"}</p>
-          <p style={{ margin: 0, color: "#666" }}>
+          <p style={{ margin: 0, color: "var(--color-muted)" }}>
             This is your permanent sign-in username. It is separate from your
             display name.
           </p>
@@ -257,7 +257,7 @@ export default function SettingsPage({
               alignItems: "center",
               justifyContent: "space-between",
               gap: "12px",
-              border: "1px solid #aaa",
+              border: "1px solid var(--color-chip-border)",
               borderRadius: "12px",
               padding: "14px",
             }}

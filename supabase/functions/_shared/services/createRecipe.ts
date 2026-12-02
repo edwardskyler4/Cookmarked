@@ -24,6 +24,9 @@ export async function createRecipe(
   };
   const title = text("title", true, 45);
   const prepTime = text("prepTime", true, 45);
+  if (/[-−]\s*\d/.test(prepTime)) {
+    throw new RecipeError("invalid_input", "prepTime");
+  }
   const ingredients = text("ingredients", true);
   const instructions = text("instructions", true);
   const servings = body.servings;
