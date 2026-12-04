@@ -526,3 +526,5 @@ conversion migrations applied; it still needs the reconciliation migrations.
 [ ] Search field does not do anything
 [ ] add spaces to the passwords requirements text
 [ ] Default picture if no thumbnail provided
+[ ] Planner data is entirely local and disappears on refresh/logout.[ PlannerPage.tsx (line 43)](./src/ui/routes/PlannerPage.tsx:43) stores plans only in React state. The database tables exist, but the planner is not connected to them.
+[ ] Password changes bypass the documented business/Edge Function layer.[ SupabaseAuthRepository.ts (line 27)](./src/data/repositories/SupabaseAuthRepository.ts:27) calls Supabase Auth directly from the browser. This makes password-update rules/configuration inconsistent with the Edge-based authentication design.
