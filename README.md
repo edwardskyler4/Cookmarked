@@ -435,6 +435,11 @@ Platform validation, URL normalization, metadata retrieval, and ownership belong
 to the Edge Function collection flow. Open Graph descriptions may be previews;
 share-app text is stored separately, and unavailable metadata remains empty.
 
+Potential attribution improvement to explore later: let users enter or correct a
+creator name when converting an imported recipe. A name suggested from preview
+metadata would need user confirmation because it may be missing, ambiguous, or
+refer to someone reposting the recipe. Keep the original post link alongside it.
+
 ### Device verification (pending on physical devices)
 
 The receiving share target is supported by Android Chrome. iPhone Safari does

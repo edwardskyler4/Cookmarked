@@ -116,6 +116,7 @@ function SignedInApp({
     pendingShare && tempRecipeRepository?.capture ? "add" : "home",
   );
   const [selectedRecipeId, setSelectedRecipeId] = useState<number | null>(null);
+  const [editingRecipe, setEditingRecipe] = useState(false);
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [selectedFilter, setSelectedFilter] = useState("All recipes");
@@ -133,6 +134,11 @@ function SignedInApp({
   const [selectedTempRecipeId, setSelectedTempRecipeId] = useState<
     number | null
   >(null);
+  const selectedTempRecipe = tempRecipes.find(
+    (item) => item.recipeId === selectedTempRecipeId,
+  );
+  const updateRecipe = recipeService.update;
+  const saveDraft = recipeService.saveDraft;
   const [openRecipeMenuId, setOpenRecipeMenuId] = useState<number | null>(null);
   const [deletingRecipeId, setDeletingRecipeId] = useState<number | null>(null);
 
@@ -451,12 +457,29 @@ function SignedInApp({
               </div>
             </>
           )}
-          {page === "home" && selectedRecipe && (
-            <RecipeDetailsPage
-              recipe={selectedRecipe}
-              onBack={() => setSelectedRecipeId(null)}
-            />
-          )}
+          {page === "home" &&
+            selectedRecipe &&
+            (editingRecipe && updateRecipe ? (
+              <ImportPage
+                recipeService={recipeService}
+                recipeMetadataService={recipeMetadataService}
+                recipe={selectedRecipe}
+                saveRecipe={(draft) =>
+                  updateRecipe(selectedRecipe.recipeId, draft)
+                }
+                onSaved={async () => {
+                  await reloadRecipes();
+                  setEditingRecipe(false);
+                }}
+                onCancel={() => setEditingRecipe(false)}
+              />
+            ) : (
+              <RecipeDetailsPage
+                recipe={selectedRecipe}
+                onBack={() => setSelectedRecipeId(null)}
+                onEdit={updateRecipe ? () => setEditingRecipe(true) : undefined}
+              />
+            ))}
           {page === "planner" && <PlannerPage />}
           {page === "add" && (
             <>
@@ -546,9 +569,26 @@ function SignedInApp({
               <ImportPage
                 recipeService={recipeService}
                 recipeMetadataService={recipeMetadataService}
-                tempRecipe={tempRecipes.find(
-                  (tempRecipe) => tempRecipe.recipeId === selectedTempRecipeId,
-                )}
+                tempRecipe={selectedTempRecipe}
+                saveDraft={
+                  selectedTempRecipe && saveDraft
+                    ? async (draft) => {
+                        await saveDraft(selectedTempRecipe.recipeId, draft);
+                        const items = await tempRecipeRepository?.list();
+                        const saved = items?.find(
+                          (item) =>
+                            item.recipeId === selectedTempRecipe.recipeId,
+                        );
+                        if (saved) {
+                          setTempRecipes((current) =>
+                            current.map((item) =>
+                              item.recipeId === saved.recipeId ? saved : item,
+                            ),
+                          );
+                        }
+                      }
+                    : undefined
+                }
                 saveRecipe={
                   selectedTempRecipeId !== null && tempRecipeRepository
                     ? (draft) =>
@@ -563,7 +603,9 @@ function SignedInApp({
                                 tempRecipe.recipeId !== selectedTempRecipeId,
                             ),
                           );
-                          setSelectedTempRecipeId(null);
+                          setSelectedTempRecipeId((current) =>
+                            current === selectedTempRecipeId ? null : current,
+                          );
                           return result;
                         })
                     : undefined
@@ -590,6 +632,7 @@ function SignedInApp({
               aria-current={page === type ? "page" : undefined}
               onClick={() => {
                 setSelectedRecipeId(null);
+                setEditingRecipe(false);
                 setPage(type);
               }}
               key={label}

@@ -1,3 +1,5 @@
+import type { SocialEmbed } from "./SocialEmbed.ts";
+
 export interface RecipeInput {
   title: string;
   prepTime: string;
@@ -26,7 +28,32 @@ export interface RecipeConversionRepository {
   findProfileId(authUserId: string): Promise<number | null>;
   convert(
     tempRecipeId: number,
-    recipe: RecipeInput & { userId: number },
+    recipe: RecipeInput & { userId: number; embed?: SocialEmbed },
+  ): Promise<{ recipeId: number }>;
+  findEditSource?: RecipeEditRepository["findEditSource"];
+}
+
+export type RecipeDraftInput = Omit<RecipeInput, "servings"> & {
+  servings: number | null;
+};
+
+export interface RecipeSource {
+  url: string;
+  embed: SocialEmbed | null;
+  captureEmbed?: SocialEmbed;
+}
+
+export interface RecipeEditRepository {
+  findProfileId(authUserId: string): Promise<number | null>;
+  findEditSource(
+    userId: number,
+    recipeId: number,
+    temporary: boolean,
+  ): Promise<RecipeSource | null>;
+  saveEdit(
+    recipeId: number,
+    temporary: boolean,
+    recipe: RecipeDraftInput & { embed: SocialEmbed | null },
   ): Promise<{ recipeId: number }>;
 }
 
@@ -37,6 +64,7 @@ export class RecipeError extends Error {
       | "unauthorized"
       | "profile_not_found"
       | "temp_recipe_not_found"
+      | "recipe_not_found"
       | "unavailable",
     public readonly field?: string,
   ) {

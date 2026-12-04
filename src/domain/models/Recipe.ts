@@ -1,3 +1,5 @@
+import type { SocialEmbed } from "../../../supabase/functions/_shared/domain/SocialEmbed";
+
 export type MealType =
   "Breakfast" | "Lunch" | "Dinner" | "Supper" | "Snack" | "N/A";
 
@@ -24,6 +26,7 @@ export interface RecipeInput {
 }
 
 export interface Recipe extends RecipeInput {
+  embed?: SocialEmbed;
   recipeId: number;
   userId: number;
   createdAt: Date;

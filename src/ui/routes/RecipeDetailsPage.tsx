@@ -1,26 +1,41 @@
-
 import type { Recipe } from "../../domain/models/Recipe";
+import { socialPostTarget } from "../../../supabase/functions/_shared/domain/SocialEmbed";
+import SocialPostEmbed from "../components/SocialPostEmbed";
 
 type RecipeDetailsPageProps = {
   recipe: Recipe;
   onBack: () => void;
+  onEdit?: () => void;
 };
 
 export default function RecipeDetailsPage({
   recipe,
   onBack,
+  onEdit,
 }: RecipeDetailsPageProps) {
+  const isSocial =
+    recipe.url &&
+    (socialPostTarget(recipe.url) ||
+      ["Facebook", "Instagram", "Pinterest"].includes(
+        recipe.sharedFromPlatform ?? "",
+      ));
   return (
     <section className="page-panel recipe-details">
-      <button
-        type="button"
-        className="filter-chip"
-        onClick={onBack}
-      >
+      <button type="button" className="filter-chip" onClick={onBack}>
         ← Back to Home
       </button>
 
       <h2>{recipe.title}</h2>
+      <SocialPostEmbed
+        sourceUrl={recipe.url}
+        embed={recipe.embed}
+        linkLabel={isSocial ? "Open original post" : "View Original Recipe"}
+      />
+      {onEdit && (
+        <button type="button" className="filter-chip" onClick={onEdit}>
+          Edit recipe
+        </button>
+      )}
 
       {recipe.description && <p>{recipe.description}</p>}
 
@@ -56,20 +71,8 @@ export default function RecipeDetailsPage({
       {recipe.nutritionInfo && (
         <section>
           <h3>Nutritional Information</h3>
-          <p className="recipe-details-text">
-            {recipe.nutritionInfo}
-          </p>
+          <p className="recipe-details-text">{recipe.nutritionInfo}</p>
         </section>
-      )}
-
-      {recipe.url && /^https?:\/\//i.test(recipe.url) && (
-        <a
-          href={recipe.url}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          View Original Recipe
-        </a>
       )}
     </section>
   );

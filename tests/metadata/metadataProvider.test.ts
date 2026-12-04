@@ -2,15 +2,40 @@ import { describe, expect, it, vi } from "vitest";
 import { createHttpMetadataProvider } from "../../supabase/functions/_shared/services/metadataProvider";
 
 describe("createHttpMetadataProvider", () => {
-  it("rejects redirects to unrelated HTTPS hosts", async () => {
+  it("extracts metadata from a response at the 10 MB limit", async () => {
+    const tag = '<meta property="og:title" content="Soup">';
+    const body = tag + " ".repeat(10_000_000 - tag.length);
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValue(
-        new Response(null, {
-          status: 302,
-          headers: { Location: "https://example.com/private" },
-        }),
+        new Response(body, { headers: { "content-type": "text/html" } }),
       );
+
+    await expect(
+      createHttpMetadataProvider(fetcher).fetch("https://instagram.com/reel/1"),
+    ).resolves.toEqual({ title: "Soup" });
+  });
+
+  it("returns the fallback when a streamed response exceeds 10 MB", async () => {
+    const body = "x".repeat(10_000_001);
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(body, { headers: { "content-type": "text/html" } }),
+      );
+
+    await expect(
+      createHttpMetadataProvider(fetcher).fetch("https://instagram.com/reel/1"),
+    ).resolves.toBeNull();
+  });
+
+  it("rejects redirects to unrelated HTTPS hosts", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(null, {
+        status: 302,
+        headers: { Location: "https://example.com/private" },
+      }),
+    );
     await expect(
       createHttpMetadataProvider(fetcher).fetch(
         "https://www.instagram.com/p/1",

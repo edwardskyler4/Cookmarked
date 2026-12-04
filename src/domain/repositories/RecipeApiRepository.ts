@@ -16,11 +16,20 @@ export interface RecipeDraft {
   authorName?: string;
 }
 
+export type UnfinishedRecipeDraft = Omit<RecipeDraft, "servings"> & {
+  servings: number | null;
+};
+
 export interface RecipeApiRepository {
   create(recipe: RecipeDraft): Promise<{ recipeId: number }>;
   convert(
     tempRecipeId: number,
     recipe: RecipeDraft,
+  ): Promise<{ recipeId: number }>;
+  update?(recipeId: number, recipe: RecipeDraft): Promise<{ recipeId: number }>;
+  saveDraft?(
+    draftId: number,
+    recipe: UnfinishedRecipeDraft,
   ): Promise<{ recipeId: number }>;
 }
 

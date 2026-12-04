@@ -42,7 +42,12 @@ describe("SupabaseRecipeGateway", () => {
             meal_type: "Dinner",
             course: "Entree",
             shared_from_platform: null,
-            url: null,
+            url: "https://instagram.com/p/Soup/",
+            embed: {
+              platform: "Instagram",
+              postUrl: "https://www.instagram.com/p/Soup/",
+            },
+            note: "Double the garlic",
             media_type: null,
             thumbnail_url: null,
             nutrition_info: "100 kcal",
@@ -60,6 +65,11 @@ describe("SupabaseRecipeGateway", () => {
         title: "Tomato Pasta",
         prepTime: "10 min",
         description: "Family favorite",
+        note: "Double the garlic",
+        embed: {
+          platform: "Instagram",
+          postUrl: "https://www.instagram.com/p/Soup/",
+        },
         nutritionInfo: "100 kcal",
       },
     ]);
@@ -75,7 +85,7 @@ describe("SupabaseRecipeGateway", () => {
     expect(new URL(recipeRequest.url).searchParams.get("select")).toContain(
       "description",
     );
-    expect(new URL(recipeRequest.url).searchParams.get("select")).not.toContain(
+    expect(new URL(recipeRequest.url).searchParams.get("select")).toContain(
       "note",
     );
   });

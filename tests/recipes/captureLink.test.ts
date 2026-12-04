@@ -22,6 +22,103 @@ function repository() {
 }
 
 describe("captureLink", () => {
+  it("persists a discovered reference without changing the shared URL", async () => {
+    const repo = repository();
+    const embed = {
+      platform: "Instagram" as const,
+      postUrl: "https://www.instagram.com/p/ABC/",
+    };
+    const discover = vi
+      .fn()
+      .mockResolvedValue({ status: "available", reference: embed });
+
+    await captureLink(
+      repo,
+      { fetch: async () => metadata },
+      "owner",
+      "https://instagram.com/p/ABC/?igsh=tracking#comment",
+      "shared",
+      { discover },
+    );
+
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        canonicalUrl: "https://instagram.com/p/ABC/?igsh=tracking",
+        embed,
+        platformApiStatus: "not_attempted",
+      }),
+    );
+  });
+
+  it("saves a manual capture when discovery fails unexpectedly", async () => {
+    const repo = repository();
+    const discover = vi.fn().mockRejectedValue(new Error("upstream failure"));
+
+    const result = await captureLink(
+      repo,
+      { fetch: async () => null },
+      "owner",
+      "https://instagram.com/p/ABC/",
+      undefined,
+      { discover },
+    );
+
+    expect(discover).toHaveBeenCalledOnce();
+    expect(result.capture).not.toHaveProperty("embed");
+    expect(result.capture.title).toBe("Imported recipe");
+  });
+
+  it("retries a timed-out embed discovery when the same link is reimported", async () => {
+    const repo = repository();
+    const url = "https://www.instagram.com/p/Retry/";
+    const embed = { platform: "Instagram" as const, postUrl: url };
+    const discover = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"))
+      .mockResolvedValueOnce({ status: "available", reference: embed });
+    const provider = { fetch: vi.fn().mockResolvedValue(metadata) };
+
+    const first = await captureLink(repo, provider, "owner", url, undefined, {
+      discover,
+    });
+    expect(first.capture.canonicalUrl).toBe(url);
+    expect(first.capture.embed).toBeUndefined();
+    repo.findByCanonicalUrl.mockResolvedValue(first.capture);
+    repo.save.mockResolvedValueOnce({
+      duplicate: true,
+      capture: { ...first.capture, embed },
+    });
+
+    await expect(
+      captureLink(repo, provider, "owner", url, undefined, { discover }),
+    ).resolves.toEqual({
+      duplicate: true,
+      capture: { ...first.capture, embed },
+    });
+    expect(provider.fetch).toHaveBeenCalledOnce();
+    expect(repo.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ canonicalUrl: url, embed }),
+    );
+  });
+
+  it("records Open Graph text as a preview with unknown completeness", async () => {
+    const repo = repository();
+    await captureLink(
+      repo,
+      { fetch: vi.fn().mockResolvedValue({ description: "A preview" }) },
+      "owner",
+      "https://instagram.com/p/1",
+    );
+
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        postTextSource: "open_graph",
+        postTextCompleteness: "unknown",
+        platformApiStatus: "not_attempted",
+      }),
+    );
+  });
+
   it("detects, enriches, and saves a user-owned capture", async () => {
     const repo = repository();
     const provider: CaptureMetadataProvider = {
@@ -44,6 +141,9 @@ describe("captureLink", () => {
         platform: "Instagram",
         title: "One-pot pasta",
         description: "A quick dinner",
+        postTextSource: "open_graph",
+        postTextCompleteness: "unknown",
+        platformApiStatus: "not_attempted",
         thumbnailUrl: "https://cdn.example.test/pasta.jpg",
       },
     });
@@ -56,6 +156,9 @@ describe("captureLink", () => {
       platform: "Instagram",
       title: "One-pot pasta",
       description: "A quick dinner",
+      postTextSource: "open_graph",
+      postTextCompleteness: "unknown",
+      platformApiStatus: "not_attempted",
       thumbnailUrl: "https://cdn.example.test/pasta.jpg",
     });
   });
@@ -99,6 +202,7 @@ describe("captureLink", () => {
       canonicalUrl: "https://www.facebook.com/share/recipe123",
       platform: "Facebook",
       title: "Imported recipe",
+      platformApiStatus: "not_attempted",
     });
   });
 
@@ -121,6 +225,7 @@ describe("captureLink", () => {
       canonicalUrl: "https://www.facebook.com/share/recipe123",
       platform: "Facebook",
       title: "Imported recipe",
+      platformApiStatus: "not_attempted",
       sharedText: "Try this recipe this weekend!",
     });
   });

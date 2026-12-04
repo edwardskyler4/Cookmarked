@@ -127,6 +127,52 @@ describe("ImportPage metadata requests", () => {
 });
 
 describe("ImportPage fields", () => {
+  it("labels platform-supplied text separately from a preview", () => {
+    render(
+      <ImportPage
+        recipeMetadataService={fakeRecipeMetadataService()}
+        recipeService={fakeRecipeService()}
+        tempRecipe={{
+          recipeId: 3,
+          title: "Soup",
+          text: "Caption",
+          postTextSource: "platform_api",
+          postTextCompleteness: "partial",
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Platform-supplied text — it may be incomplete:"),
+    ).toBeDefined();
+  });
+
+  it("labels legacy imported text as having an unknown source", () => {
+    render(
+      <ImportPage
+        recipeMetadataService={fakeRecipeMetadataService()}
+        recipeService={fakeRecipeService()}
+        tempRecipe={{ recipeId: 3, title: "Soup", text: "Old text" }}
+      />,
+    );
+    expect(screen.getByText("Imported text — source unknown:")).toBeDefined();
+  });
+
+  it("explains that full post details could not be verified when imported text is missing", () => {
+    render(
+      <ImportPage
+        recipeMetadataService={fakeRecipeMetadataService()}
+        recipeService={fakeRecipeService()}
+        tempRecipe={{ recipeId: 3, title: "Imported recipe" }}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "Full post details could not be verified. Open the original post for more information.",
+      ),
+    ).toBeDefined();
+  });
+
   it("shows imported text as reference material without submitting it as a recipe field", () => {
     const imported: TempRecipe = {
       recipeId: 3,

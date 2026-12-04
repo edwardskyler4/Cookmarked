@@ -4,7 +4,7 @@ import type {
 } from "../domain/Capture.ts";
 
 const MAX_REDIRECTS = 5;
-const MAX_RESPONSE_BYTES = 512_000;
+const MAX_RESPONSE_BYTES = 10_000_000;
 const REQUEST_TIMEOUT_MS = 8_000;
 
 function safeUrl(value: string): URL | null {

@@ -1,4 +1,6 @@
 import { parseCaptureUrl } from "./captureUrl.ts";
+import type { EmbedProvider } from "../domain/SocialEmbed.ts";
+import { discoverSocialEmbed } from "./discoverSocialEmbed.ts";
 import type {
   Capture,
   CaptureMetadataProvider,
@@ -47,20 +49,29 @@ export async function captureLink(
   authUserId: string,
   inputUrl: string,
   sharedText?: string,
+  embedProvider?: EmbedProvider,
 ): Promise<CaptureResult> {
   const { canonicalUrl, platform } = parseCaptureUrl(inputUrl);
   const existing = await repository.findByCanonicalUrl(
     authUserId,
     canonicalUrl,
   );
-  if (existing) return { duplicate: true, capture: existing };
+  if (existing) {
+    if (existing.embed) return { duplicate: true, capture: existing };
+    const embed = await discoverSocialEmbed(embedProvider, canonicalUrl);
+    if (embed) return saveCapture(repository, { ...existing, embed });
+    return { duplicate: true, capture: existing };
+  }
 
-  const metadata = await metadataProvider.fetch(canonicalUrl);
+  const validatedSharedText = validateSharedText(sharedText);
+  const [metadata, embed] = await Promise.all([
+    metadataProvider.fetch(canonicalUrl),
+    discoverSocialEmbed(embedProvider, canonicalUrl),
+  ]);
   const description = validateMetadataText(
     metadata?.description,
     "description_too_long",
   );
-  const validatedSharedText = validateSharedText(sharedText);
   const thumbnailUrl = optionalText(metadata?.thumbnailUrl);
   const mediaType = optionalText(metadata?.mediaType);
   const title = limitUnicode(
@@ -73,6 +84,11 @@ export async function captureLink(
     platform,
     title,
     ...(description ? { description } : {}),
+    ...(description
+      ? { postTextSource: "open_graph", postTextCompleteness: "unknown" }
+      : {}),
+    platformApiStatus: "not_attempted",
+    ...(embed ? { embed } : {}),
     ...(validatedSharedText ? { sharedText: validatedSharedText } : {}),
     ...(optionalText(metadata?.authorName)
       ? { authorName: optionalText(metadata?.authorName) }
@@ -84,6 +100,13 @@ export async function captureLink(
     ...(mediaType ? { mediaType } : {}),
   };
 
+  return saveCapture(repository, capture);
+}
+
+async function saveCapture(
+  repository: CaptureRepository,
+  capture: NewCapture,
+): Promise<CaptureResult> {
   const saved = await repository.save(capture);
   return "duplicate" in saved ? saved : { duplicate: false, capture: saved };
 }

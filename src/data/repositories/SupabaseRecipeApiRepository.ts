@@ -4,6 +4,7 @@ import {
   RecipeSaveError,
   type RecipeApiRepository,
   type RecipeDraft,
+  type UnfinishedRecipeDraft,
 } from "../../domain/repositories/RecipeApiRepository";
 
 export class SupabaseRecipeApiRepository implements RecipeApiRepository {
@@ -11,6 +12,17 @@ export class SupabaseRecipeApiRepository implements RecipeApiRepository {
 
   create(recipe: RecipeDraft): Promise<{ recipeId: number }> {
     return this.save(recipe);
+  }
+
+  update(recipeId: number, recipe: RecipeDraft): Promise<{ recipeId: number }> {
+    return this.save({ ...recipe, recipeId });
+  }
+
+  saveDraft(
+    draftId: number,
+    recipe: UnfinishedRecipeDraft,
+  ): Promise<{ recipeId: number }> {
+    return this.save({ ...recipe, draftId });
   }
 
   convert(
@@ -21,7 +33,11 @@ export class SupabaseRecipeApiRepository implements RecipeApiRepository {
   }
 
   private async save(
-    recipe: RecipeDraft & { tempRecipeId?: number },
+    recipe: UnfinishedRecipeDraft & {
+      tempRecipeId?: number;
+      draftId?: number;
+      recipeId?: number;
+    },
   ): Promise<{ recipeId: number }> {
     const { data, error } = await this.client.functions.invoke("recipes_save", {
       body: recipe,
