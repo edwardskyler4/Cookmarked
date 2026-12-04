@@ -516,12 +516,13 @@ conversion migrations applied; it still needs the reconciliation migrations.
 
 ## Things to do later
 
-- Long names need to be truncated so more details dots can show
-- Fix dark mode
-- Negative prep time    <-- either reject or set to 0
-- Unable to delete recipe error on homepage delete
-- remove the delete recipe button from planner
-- connect planner to recipes database
-- Add all the missing filters and make sure they work
-- Search field does not do anything
-- add spaces to the passwords requirements text
+[ ] Long names need to be truncated so more details dots can show
+[ ] Fix dark mode
+[ ] Negative prep time    <-- either reject or set to 0
+[ ] Unable to delete recipe error on homepage delete
+[ ] remove the delete recipe button from planner
+[ ] connect planner to recipes database
+[ ] Add all the missing filters and make sure they work
+[ ] Search field does not do anything
+[ ] add spaces to the passwords requirements text
+[ ] Default picture if no thumbnail provided
