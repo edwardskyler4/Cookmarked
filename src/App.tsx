@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import PlannerPage from "./ui/routes/PlannerPage";
+import PlannerPage, { type PlannerDay } from "./ui/routes/PlannerPage";
 import ImportPage from "./ui/routes/ImportPage";
 import SettingsPage from "./ui/routes/SettingsPage";
 import LoginPage from "./ui/routes/LoginPage";
@@ -118,6 +118,7 @@ function SignedInApp({
   const [selectedRecipeId, setSelectedRecipeId] = useState<number | null>(null);
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [plannerDays, setPlannerDays] = useState<PlannerDay[]>([]);
   const [selectedFilter, setSelectedFilter] = useState("All recipes");
   const selectedRecipe =
     recipes.find((recipe) => recipe.recipeId === selectedRecipeId) ?? null;
@@ -457,7 +458,16 @@ function SignedInApp({
               onBack={() => setSelectedRecipeId(null)}
             />
           )}
-          {page === "planner" && <PlannerPage />}
+          {page === "planner" && (
+            <PlannerPage
+              days={plannerDays}
+              setDays={setPlannerDays}
+              recipes={recipes}
+              recipesLoading={recipesLoading}
+              recipesError={recipesError}
+              onCreateRecipe={() => setPage("add")}
+            />
+          )}
           {page === "add" && (
             <>
               {tempRecipeRepository && (

@@ -68,6 +68,7 @@ export async function handleHttpRequest(
         continue;
       responseHeaders.set(name, value);
     }
+    if (response.status === 204) responseHeaders.delete("Content-Type");
     responseHeaders.set("Vary", vary.join(", "));
     // The boundary supplies CORS even when an inner response forgets its headers.
     return new Response(response.body, {
