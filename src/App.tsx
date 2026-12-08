@@ -22,6 +22,12 @@ import { captureLink } from "./services/captureService";
 import type { SharedLink } from "./domain/models/SharedLink";
 
 const filters = ["All recipes", "Breakfast", "Dinner", "Dessert"];
+const defaultRecipeImage = "/load-bearing-egg.webp";
+
+function normalizeSearchText(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 const pageLabels = {
   home: "Home / Library",
   planner: "Planner",
@@ -119,6 +125,7 @@ function SignedInApp({
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [selectedFilter, setSelectedFilter] = useState("All recipes");
+  const [searchQuery, setSearchQuery] = useState("");
   const selectedRecipe =
     recipes.find((recipe) => recipe.recipeId === selectedRecipeId) ?? null;
   const [recipesLoading, setRecipesLoading] = useState(true);
@@ -159,16 +166,19 @@ function SignedInApp({
       document.removeEventListener("mousedown", handleOutsideClick);
     };
   }, [openRecipeMenuId]);
+  const normalizedSearchQuery = normalizeSearchText(searchQuery);
   const filteredRecipes = recipes.filter((recipe) => {
-    if (selectedFilter === "All recipes") {
-      return true;
-    }
+    const matchesFilter =
+      selectedFilter === "All recipes" ||
+      (selectedFilter === "Dessert"
+        ? recipe.course === "Dessert"
+        : recipe.mealType === selectedFilter);
 
-    if (selectedFilter === "Dessert") {
-      return recipe.course === "Dessert";
-    }
+    if (!matchesFilter || !normalizedSearchQuery) return matchesFilter;
 
-    return recipe.mealType === selectedFilter;
+    return [recipe.title, recipe.note, recipe.description].some((value) =>
+      normalizeSearchText(value ?? "").includes(normalizedSearchQuery),
+    );
   });
 
   const reloadRecipes = useCallback(async () => {
@@ -350,7 +360,12 @@ function SignedInApp({
                 <label className="search-bar">
                   <SearchIcon />
                   <span className="sr-only">Search recipes</span>
-                  <input type="search" placeholder="Search recipes" />
+                  <input
+                    type="search"
+                    placeholder="Search recipes"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                  />
                 </label>
               </div>
               <div className="filter-row" aria-label="Recipe filters">
@@ -384,7 +399,9 @@ function SignedInApp({
                     <p>
                       {recipes.length === 0
                         ? "No recipes saved yet."
-                        : `No ${selectedFilter.toLowerCase()} recipes found.`}
+                        : normalizedSearchQuery
+                          ? "No recipes match your search."
+                          : `No ${selectedFilter.toLowerCase()} recipes found.`}
                     </p>
                   )}
                 {filteredRecipes.map((recipe, index) => (
@@ -399,7 +416,10 @@ function SignedInApp({
                         className="recipe-image-placeholder"
                         aria-hidden="true"
                       >
-                        {index === 0 && <img src="/logo.jpg" alt="" />}
+                        <img
+                          src={recipe.thumbnailUrl || defaultRecipeImage}
+                          alt=""
+                        />
                       </div>
                       <div className="recipe-card-content">
                         <p className="recipe-kicker">
