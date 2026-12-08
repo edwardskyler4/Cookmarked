@@ -9,6 +9,10 @@ password_requirements = "lower_upper_letters_digits_symbols"
 [functions.auth]
 verify_jwt = false
 
+# Password changes require both gateway JWT verification and the shared user boundary.
+[functions.password_update]
+verify_jwt = true
+
 # Gateway verification plus a shared verified-user boundary protect recipe calls.
 [functions.recipes]
 verify_jwt = true

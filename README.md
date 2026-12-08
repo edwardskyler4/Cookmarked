@@ -276,6 +276,7 @@ composition root with the caller's JWT; RLS remains enabled.
 | Endpoint          | Access                        | Methods      | Success               |
 | ----------------- | ----------------------------- | ------------ | --------------------- |
 | `auth`            | Username/password credentials | POST         | 200, session tokens   |
+| `password_update` | Verified user                 | POST         | 204                   |
 | `recipes`         | Verified user                 | GET          | 200, recipe array     |
 | `recipes_save`    | Verified user                 | POST         | 201, `{ recipeId }`   |
 | `temp_recipes`    | Verified user                 | GET / DELETE | 200 array / 204 empty |
@@ -527,5 +528,5 @@ conversion migrations applied; it still needs the reconciliation migrations.
 - [x] **Implement recipe search.** Search recipe titles, notes, and descriptions using case-insensitive substring matching. Leading/trailing whitespace is ignored and internal whitespace is collapsed before comparison. A clear no-results message is shown when the query has no matches.
 - [x] **Improve password-requirement readability.** Use one shared sentence for registration guidance, login and password-change weak-password errors: “At least 8 characters, including an uppercase letter, a lowercase letter, a number, and one of these special characters: !@#$%^&*.”
 - [x] **Add a default recipe image.** Use `public/load-bearing-egg.webp` for recipe cards without a thumbnail while preserving provided thumbnail URLs.
-- [ ] **Make password changes follow the authentication architecture.** Move password-update validation and the password-change operation behind the business/Edge Function boundary, or document and test the approved exception. The final flow must validate the same rules as registration, require an authenticated user, avoid exposing credentials in logs, return stable error codes, and include tests for success, weak passwords, expired sessions, and provider failures.
+- [x] **Make password changes follow the authentication architecture.** Password changes now use the authenticated `password_update` Edge Function. The boundary validates the request, requires the shared bearer-token/user check, delegates through a gateway, avoids logging credentials, returns stable error codes, and is covered by success, weak-password, expired-session, and provider-failure tests.
 - [ ] **Add request-size limits to every Edge Function.** Apply bounded-body handling to authentication, recipe saving, temporary-recipe deletion, metadata, and other JSON endpoints, not just capture. Return a stable `payload_too_large` response, avoid buffering unbounded input, and add tests for missing, malformed, and oversized bodies.

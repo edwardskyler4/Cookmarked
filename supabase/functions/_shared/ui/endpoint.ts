@@ -4,6 +4,7 @@ import { ApiError, apiErrorResponse } from "./apiError.ts";
 
 const operations = {
   auth: "Unable to authenticate",
+  password_update: "Unable to update password",
   recipes: "Unable to list recipes",
   recipes_save: "Unable to save recipe",
   temp_recipes: "Unable to access temporary recipes",

@@ -20,7 +20,7 @@ function setup(body: unknown, status = 200) {
       detectSessionInUrl: false,
     },
   });
-  return { gateway: new SupabaseAuthGateway(client), fetch };
+  return { gateway: new SupabaseAuthGateway(client), fetch, client };
 }
 const response = {
   access_token: "access",
@@ -47,6 +47,34 @@ describe("SupabaseAuthGateway", () => {
     const { gateway, fetch } = setup(response);
     await gateway.login("kyler@example.com", "password123", "kyler");
     expect(String(fetch.mock.calls[0][0])).toContain("grant_type=password");
+  });
+  it("updates the authenticated user's password", async () => {
+    const { gateway, client } = setup({ user: { id: "id" } });
+    const updateUser = vi
+      .spyOn(client.auth, "updateUser")
+      .mockResolvedValue({ data: { user: { id: "id" } }, error: null });
+
+    await gateway.updatePassword("NewPassword123!");
+
+    expect(updateUser).toHaveBeenCalledWith({
+      password: "NewPassword123!",
+    });
+  });
+  it("maps password-update provider failures without exposing details", async () => {
+    const { gateway, client } = setup({});
+    vi.spyOn(client.auth, "updateUser").mockResolvedValue({
+      data: { user: null },
+      error: {
+        code: "weak_password",
+        message: "Sensitive provider details",
+        status: 422,
+        name: "AuthApiError",
+      },
+    });
+
+    await expect(gateway.updatePassword("NewPassword123!")).rejects.toMatchObject(
+      { code: "weak_password" },
+    );
   });
   it.each([
     ["invalid_credentials", 400, "invalid_credentials"],

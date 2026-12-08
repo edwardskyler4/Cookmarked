@@ -4,8 +4,11 @@ import {
   type AuthGateway,
   type AuthTokens,
 } from "../domain/AuthGateway.ts";
+import type { PasswordUpdateGateway } from "../domain/PasswordUpdateGateway.ts";
 
-export class SupabaseAuthGateway implements AuthGateway {
+export class SupabaseAuthGateway
+  implements AuthGateway, PasswordUpdateGateway
+{
   constructor(private readonly client: SupabaseClient) {}
 
   async register(
@@ -31,6 +34,15 @@ export class SupabaseAuthGateway implements AuthGateway {
       password,
     });
     return this.tokens(data.session, error);
+  }
+
+  async updatePassword(password: string): Promise<void> {
+    const { error } = await this.client.auth.updateUser({ password });
+    if (!error) return;
+    if (error.code === "weak_password")
+      throw new AuthError("weak_password");
+    if (error.status === 429) throw new AuthError("rate_limited");
+    throw new AuthError("unavailable");
   }
 
   private tokens(

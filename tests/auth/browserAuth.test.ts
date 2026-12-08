@@ -50,14 +50,15 @@ describe("browser authentication", () => {
     expect(auth.getUser).toHaveBeenCalled();
   });
   it("updates the authenticated user's password", async () => {
-    const { repo, auth } = setup();
+    const { repo, auth, functions } = setup();
     const service = createAuthService(repo);
 
     await service.updatePassword("NewPassword123!");
 
-    expect(auth.updateUser).toHaveBeenCalledWith({
-      password: "NewPassword123!",
+    expect(functions.invoke).toHaveBeenCalledWith("password_update", {
+      body: { password: "NewPassword123!" },
     });
+    expect(auth.updateUser).not.toHaveBeenCalled();
   });
   it("rejects a weak password before calling Supabase Auth", async () => {
     const { repo, auth } = setup();
@@ -70,16 +71,52 @@ describe("browser authentication", () => {
     expect(auth.updateUser).not.toHaveBeenCalled();
   });
   it("maps Supabase weak-password errors", async () => {
-    const { repo, auth } = setup();
-    auth.updateUser.mockResolvedValue({
-      data: { user: null },
-      error: { code: "weak_password" },
-    });
+    const { repo, functions } = setup();
+    functions.invoke.mockResolvedValue({
+      data: null,
+      error: {
+        context: new Response(JSON.stringify({ code: "weak_password" }), {
+          status: 400,
+        }),
+      },
+    } as never);
     const service = createAuthService(repo);
 
     await expect(
       service.updatePassword("StrongPassword1!"),
     ).rejects.toMatchObject({ code: "weak_password" });
+  });
+  it("maps an expired password-update session to unauthorized", async () => {
+    const { repo, functions } = setup();
+    functions.invoke.mockResolvedValue({
+      data: null,
+      error: {
+        context: new Response(JSON.stringify({ code: "unauthorized" }), {
+          status: 401,
+        }),
+      },
+    } as never);
+    const service = createAuthService(repo);
+
+    await expect(
+      service.updatePassword("NewPassword123!"),
+    ).rejects.toMatchObject({ code: "unauthorized" });
+  });
+  it("maps a password-update provider failure to unavailable", async () => {
+    const { repo, functions } = setup();
+    functions.invoke.mockResolvedValue({
+      data: null,
+      error: {
+        context: new Response(JSON.stringify({ code: "unavailable" }), {
+          status: 503,
+        }),
+      },
+    } as never);
+    const service = createAuthService(repo);
+
+    await expect(
+      service.updatePassword("NewPassword123!"),
+    ).rejects.toMatchObject({ code: "unavailable" });
   });
   it("returns no user without a session", async () => {
     const { repo, auth } = setup();
