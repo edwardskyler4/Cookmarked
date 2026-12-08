@@ -4,12 +4,13 @@ import {
   AuthenticationError,
   type AuthUser,
 } from "../../domain/models/AuthUser";
+import { passwordRequirements } from "../../domain/validation/password";
 
 const messages: Record<string, string> = {
   invalid_input: "Enter your username and password.",
   invalid_username:
     "Use 3–32 letters, digits, or underscores for your username.",
-  weak_password: "Use a password with at least 8 characters. Include [a-zA-Z],[0-9],[!@#$%^&*]",
+  weak_password: passwordRequirements,
   invalid_credentials: "Username or password is incorrect.",
   username_taken: "That username is already registered.",
   rate_limited: "Too many attempts. Please wait before trying again.",
@@ -102,12 +103,10 @@ export default function LoginPage({
             </label>
           )}
           {register && (
-            <p>
-              Use 3-32 letters, digits, or underscores for your username. 
-              Use a password with at least 8 characters. Include at least 1 
-              uppercase and 1 lowercase letter,1 number, and one of !@#$%^&* 
-              in your password.
-            </p>
+            <>
+              <p>Use 3-32 letters, digits, or underscores for your username.</p>
+              <p>{passwordRequirements}</p>
+            </>
           )}
           <button
             className="filter-chip active"

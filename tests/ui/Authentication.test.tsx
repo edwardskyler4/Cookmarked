@@ -77,6 +77,24 @@ describe("authentication UI", () => {
     await screen.findByRole("searchbox");
     expect(service.register).toHaveBeenCalledWith("Kyler", "Password123!");
   });
+  it("shows the readable password requirements during registration", async () => {
+    render(
+      <App
+        recipeMetadataService={fakeRecipeMetadataService()}
+        recipeService={fakeRecipeService()}
+        authService={fakeAuthService(null).service}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Login" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(
+      screen.getByText(
+        "At least 8 characters, including an uppercase letter, a lowercase letter, a number, and one of these special characters: !@#$%^&*.",
+      ),
+    ).toBeDefined();
+  });
   it("rejects a mismatched password confirmation", async () => {
     const { service } = fakeAuthService(null);
     render(

@@ -141,6 +141,7 @@ describe("Cookmarked home", () => {
     const search = await screen.findByRole("searchbox", {
       name: "Search recipes",
     });
+    await screen.findByRole("heading", { name: "Sunday Dinner" });
     fireEvent.change(search, { target: { value: "FAMILY" } });
     expect(screen.getByRole("heading", { name: "Sunday Dinner" })).toBeDefined();
     expect(
