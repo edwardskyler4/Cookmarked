@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import PlannerPage from "./ui/routes/PlannerPage";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import PlannerPage, { type PlannerDay } from "./ui/routes/PlannerPage";
 import ImportPage from "./ui/routes/ImportPage";
 import SettingsPage from "./ui/routes/SettingsPage";
 import LoginPage from "./ui/routes/LoginPage";
@@ -92,6 +99,8 @@ function SignedInApp({
   recipeService,
   recipeMetadataService,
   recipeReader,
+  plannerDays,
+  setPlannerDays,
   tempRecipeRepository,
   onImportUrl,
   pendingShare,
@@ -107,6 +116,8 @@ function SignedInApp({
   darkMode: boolean;
   onSaveDarkMode: (darkMode: boolean) => void;
   recipeReader: RecipeReader;
+  plannerDays: PlannerDay[];
+  setPlannerDays: Dispatch<SetStateAction<PlannerDay[]>>;
   tempRecipeRepository?: TempRecipeRepository;
   onImportUrl?: (url: string) => void | Promise<void>;
   pendingShare?: SharedLink | null;
@@ -205,6 +216,15 @@ function SignedInApp({
 
       setRecipes((currentRecipes) =>
         currentRecipes.filter((item) => item.recipeId !== recipe.recipeId),
+      );
+      setPlannerDays((currentDays) =>
+        currentDays.map((day) => ({
+          ...day,
+          meals: day.meals.map((meal) => ({
+            ...meal,
+            recipeIds: meal.recipeIds.filter((id) => id !== recipe.recipeId),
+          })),
+        })),
       );
 
       setSelectedRecipeId((currentId) =>
@@ -457,7 +477,16 @@ function SignedInApp({
               onBack={() => setSelectedRecipeId(null)}
             />
           )}
-          {page === "planner" && <PlannerPage />}
+          {page === "planner" && (
+            <PlannerPage
+              days={plannerDays}
+              setDays={setPlannerDays}
+              recipes={recipes}
+              recipesLoading={recipesLoading}
+              recipesError={recipesError}
+              onCreateRecipe={() => setPage("add")}
+            />
+          )}
           {page === "add" && (
             <>
               {tempRecipeRepository && (
@@ -626,6 +655,9 @@ export default function App({
   shareTargetService?: ShareTargetService;
 }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [plannerDaysByUserId, setPlannerDaysByUserId] = useState(
+    () => new Map<string, PlannerDay[]>(),
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -640,10 +672,7 @@ export default function App({
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(
-        "cookmarked-dark-mode",
-        String(darkMode)
-      );
+      window.localStorage.setItem("cookmarked-dark-mode", String(darkMode));
     }
   }, [darkMode]);
   const [pendingShare, setPendingShare] = useState<SharedLink | null>(() => {
@@ -691,6 +720,19 @@ export default function App({
     };
   }, [authService, attempt]);
 
+  function updatePlannerDays(
+    userId: string,
+    action: SetStateAction<PlannerDay[]>,
+  ) {
+    setPlannerDaysByUserId((current) => {
+      const days = current.get(userId) ?? [];
+      const nextDays = typeof action === "function" ? action(days) : action;
+      return nextDays === days
+        ? current
+        : new Map(current).set(userId, nextDays);
+    });
+  }
+
   async function logout() {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -725,6 +767,8 @@ export default function App({
           darkMode={darkMode}
           onSaveDarkMode={setDarkMode}
           recipeReader={recipeReader}
+          plannerDays={plannerDaysByUserId.get(user.id) ?? []}
+          setPlannerDays={(action) => updatePlannerDays(user.id, action)}
           tempRecipeRepository={tempRecipeRepository}
           onImportUrl={onImportUrl}
           pendingShare={pendingShare}
