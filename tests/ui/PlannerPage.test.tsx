@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 import type { Recipe } from "../../src/domain/models/Recipe";
 import type { RecipeReader } from "../../src/domain/repositories/RecipeReader";
-import { fakeAuthService } from "../fakes/authService";
+import { fakeAuthService, signedInUser } from "../fakes/authService";
 import { fakeRecipeMetadataService } from "../fakes/recipeMetadataService";
 import { fakeRecipeService } from "../fakes/recipeService";
 
@@ -39,19 +39,29 @@ const savedRecipe: Recipe = {
   updatedAt: new Date(0),
 };
 
-function renderApp(recipeReader?: RecipeReader) {
-  render(
-    <App
-      authService={fakeAuthService().service}
-      recipeMetadataService={fakeRecipeMetadataService()}
-      recipeService={fakeRecipeService()}
-      recipeReader={recipeReader}
-    />,
-  );
+function renderApp(
+  recipeReader?: RecipeReader,
+  authService = fakeAuthService().service,
+) {
+  const props = {
+    authService,
+    recipeMetadataService: fakeRecipeMetadataService(),
+    recipeService: fakeRecipeService(),
+  };
+  const view = render(<App {...props} recipeReader={recipeReader} />);
+  return {
+    reloadLibrary(reader: RecipeReader) {
+      view.rerender(<App {...props} recipeReader={reader} />);
+    },
+  };
 }
 
 async function openPlanner(recipeReader?: RecipeReader) {
   renderApp(recipeReader);
+  await visitPlanner();
+}
+
+async function visitPlanner() {
   fireEvent.click(await screen.findByRole("button", { name: "Planner" }));
 }
 
@@ -231,7 +241,153 @@ describe("Planner", () => {
   });
 });
 
+describe("Planner account state", () => {
+  const otherUser = { id: "other-uuid", username: "other-user" };
+  const otherRecipe = { ...savedRecipe, recipeId: 20, title: "Salad" };
+
+  it("restores a planned meal after signing out and back in", async () => {
+    await openPlanner({ list: async () => [savedRecipe] });
+    openBreakfast();
+    assignRecipe(savedRecipe.recipeId);
+
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    await screen.findByRole("heading", { name: "Login" });
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: signedInUser.username },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "Password123!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    await visitPlanner();
+
+    expect(await screen.findByText(savedRecipe.title)).toBeDefined();
+  });
+
+  it("restores a planned meal after session loss", async () => {
+    const { service, emit } = fakeAuthService();
+    renderApp({ list: async () => [savedRecipe] }, service);
+    await visitPlanner();
+    openBreakfast();
+    assignRecipe(savedRecipe.recipeId);
+
+    act(() => emit(null));
+    await screen.findByRole("heading", { name: "Login" });
+    act(() => emit(signedInUser));
+    await visitPlanner();
+
+    expect(await screen.findByText(savedRecipe.title)).toBeDefined();
+  });
+
+  it("keeps separate plans when switching accounts", async () => {
+    const { service, emit } = fakeAuthService();
+    renderApp({ list: async () => [savedRecipe, otherRecipe] }, service);
+    await visitPlanner();
+    openBreakfast();
+    assignRecipe(savedRecipe.recipeId);
+
+    act(() => emit(otherUser));
+    await screen.findByRole("heading", { name: savedRecipe.title });
+    await visitPlanner();
+    expect(screen.queryByText(savedRecipe.title)).toBeNull();
+    openBreakfast();
+    assignRecipe(otherRecipe.recipeId);
+
+    act(() => emit(signedInUser));
+    await visitPlanner();
+    expect(await screen.findByText(savedRecipe.title)).toBeDefined();
+    expect(screen.queryByText(otherRecipe.title)).toBeNull();
+
+    act(() => emit(otherUser));
+    await visitPlanner();
+    expect(await screen.findByText(otherRecipe.title)).toBeDefined();
+  });
+
+  it("cleans up the original account when a pending deletion finishes", async () => {
+    const { service, emit } = fakeAuthService();
+    const deletion = Promise.withResolvers<void>();
+    renderApp(
+      {
+        list: async () => [savedRecipe, otherRecipe],
+        delete: () => deletion.promise,
+      },
+      service,
+    );
+    await visitPlanner();
+    openBreakfast();
+    assignRecipe(savedRecipe.recipeId);
+    assignRecipe(otherRecipe.recipeId);
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    requestDeleteFromHome(savedRecipe.title);
+
+    act(() => emit(otherUser));
+    await visitPlanner();
+    openBreakfast();
+    assignRecipe(savedRecipe.recipeId);
+    await act(async () => deletion.resolve());
+    expect(
+      screen.getByRole("heading", { name: savedRecipe.title }),
+    ).toBeDefined();
+
+    act(() => emit(signedInUser));
+    await visitPlanner();
+    expect(await screen.findByText(otherRecipe.title)).toBeDefined();
+    expect(screen.queryByText(savedRecipe.title)).toBeNull();
+  });
+});
+
 describe("Home recipe deletion", () => {
+  it("removes a deleted recipe from every planned slot", async () => {
+    const otherRecipe = { ...savedRecipe, recipeId: 20, title: "Salad" };
+    const { reloadLibrary } = renderApp({
+      list: async () => [savedRecipe, otherRecipe],
+      delete: async () => {},
+    });
+    await screen.findByRole("heading", { name: savedRecipe.title });
+    fireEvent.click(screen.getByRole("button", { name: "Planner" }));
+    openBreakfast();
+    assignRecipe(savedRecipe.recipeId);
+    assignRecipe(otherRecipe.recipeId);
+    fireEvent.click(screen.getByRole("button", { name: "Next Week" }));
+    openBreakfast();
+    assignRecipe(savedRecipe.recipeId);
+
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    requestDeleteFromHome(savedRecipe.title);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: savedRecipe.title }),
+      ).toBeNull(),
+    );
+
+    const replacement = { ...savedRecipe, title: "Fresh Pasta" };
+    reloadLibrary({ list: async () => [replacement, otherRecipe] });
+    await screen.findByRole("heading", { name: replacement.title });
+    fireEvent.click(screen.getByRole("button", { name: "Planner" }));
+
+    expect(screen.queryByText(replacement.title)).toBeNull();
+    expect(screen.getByText(otherRecipe.title)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Next Week" }));
+    expect(screen.queryByText(replacement.title)).toBeNull();
+  });
+
+  it("keeps a planned recipe assigned when deletion fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await openPlanner({
+      list: async () => [savedRecipe],
+      delete: () => Promise.reject(new Error("Unavailable")),
+    });
+    openBreakfast();
+    assignRecipe(savedRecipe.recipeId);
+
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    requestDeleteFromHome(savedRecipe.title);
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Planner" }));
+
+    expect(screen.getByText(savedRecipe.title)).toBeDefined();
+  });
+
   it("keeps the recipe visible when deletion fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     renderApp({
