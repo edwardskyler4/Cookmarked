@@ -47,6 +47,9 @@ export function validateRecipeDraft(
   };
   const title = text("title", complete, 45);
   const prepTime = text("prepTime", complete, 45);
+  if (/[-−]\s*\d/.test(prepTime)) {
+    throw new RecipeError("invalid_input", "prepTime");
+  }
   const ingredients = text("ingredients", complete);
   const instructions = text("instructions", complete);
   const servings = body.servings ?? null;

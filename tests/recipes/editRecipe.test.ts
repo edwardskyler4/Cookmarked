@@ -98,11 +98,30 @@ describe("recipe edits", () => {
       true,
       expect.objectContaining({
         title: "",
+        prepTime: "",
         ingredients: "Flour",
         servings: null,
       }),
     );
   });
+
+  it.each([
+    ["a draft", true],
+    ["a completed recipe", false],
+  ])(
+    "rejects negative prep time when editing %s",
+    async (_label, temporary) => {
+      const { repository } = setup();
+
+      await expect(
+        editRecipe(repository, "owner", 3, temporary, {
+          ...input,
+          prepTime: "-5 min",
+        }),
+      ).rejects.toMatchObject({ code: "invalid_input", field: "prepTime" });
+      expect(repository.saveEdit).not.toHaveBeenCalled();
+    },
+  );
 
   it("discovers a missing embed when saving a draft with an unchanged URL", async () => {
     const { repository, discover } = setup();

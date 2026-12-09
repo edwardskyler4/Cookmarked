@@ -411,7 +411,7 @@ function SignedInApp({
                         <p className="recipe-kicker">
                           {index === 0 ? "Featured recipe" : "Saved recipe"}
                         </p>
-                        <h2>{recipe.title}</h2>
+                        <h2 title={recipe.title}>{recipe.title}</h2>
                         <p className="recipe-meta">
                           Prep time · {recipe.prepTime ?? "Not set"}
                         </p>
@@ -673,7 +673,22 @@ export default function App({
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => {
+    if (typeof window === "undefined") {
+      return false;
+    }
+
+    return window.localStorage.getItem("cookmarked-dark-mode") === "true";
+  });
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(
+        "cookmarked-dark-mode",
+        String(darkMode)
+      );
+    }
+  }, [darkMode]);
   const [pendingShare, setPendingShare] = useState<SharedLink | null>(() => {
     return shareTargetService?.load() ?? null;
   });

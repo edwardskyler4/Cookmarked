@@ -545,9 +545,25 @@ export default function PlannerPage() {
                 placeholder="Eggs, bread, butter"
               />
 
-              <button onClick={saveRecipe}>
+              <button
+                onClick={saveRecipe}
+                disabled={
+                  newRecipe.trim() !== "" &&
+                  (
+                    newPrepTime.trim() === "" ||
+                    !Number.isFinite(Number(newPrepTime)) ||
+                    Number(newPrepTime) < 0
+                  )
+                }
+              >
                 Save and Add to Meal
               </button>
+
+              {Number(newPrepTime) < 0 && (
+                <p className="editor-field-error" role="alert">
+                  Prep time cannot be negative.
+                </p>
+              )}
 
               <button onClick={() => setRecipeMode(null)}>
                 Cancel
