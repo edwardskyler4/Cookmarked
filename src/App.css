@@ -1012,6 +1012,27 @@ button:disabled {
   border-radius: 8px;
 }
 
+.social-post-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.social-post-preview p {
+  margin: 0;
+}
+
+.social-post-frame {
+  display: block;
+  width: min(100%, 34rem);
+  height: clamp(22rem, 75vh, 38rem);
+  border: 0;
+  border-radius: 0.75rem;
+  background: white;
+}
+
 .recipe-details {
   display: flex;
   flex-direction: column;

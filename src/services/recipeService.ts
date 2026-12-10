@@ -7,6 +7,10 @@ export function createRecipeService(
   return {
     create: (recipe) => repository.create(recipe),
     convert: (tempRecipeId, recipe) => repository.convert(tempRecipeId, recipe),
+    ...(repository.update && { update: repository.update.bind(repository) }),
+    ...(repository.saveDraft && {
+      saveDraft: repository.saveDraft.bind(repository),
+    }),
   };
 }
 export type RecipeService = ReturnType<typeof createRecipeService>;

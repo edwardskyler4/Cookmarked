@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { fakeRecipeMetadataService } from "../fakes/recipeMetadataService";
 import { fakeRecipeService } from "../fakes/recipeService";
+import { recipeInput } from "../fakes/recipe";
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -11,6 +13,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
+import type { Recipe } from "../../src/domain/models/Recipe";
 import type { RecipeReader } from "../../src/domain/repositories/RecipeReader";
 import type { TempRecipeRepository } from "../../src/domain/repositories/TempRecipeRepository";
 
@@ -18,7 +21,367 @@ import { fakeAuthService } from "../fakes/authService";
 
 afterEach(cleanup);
 
+function savedRecipe(recipeId: number, title: string): Recipe {
+  return {
+    ...recipeInput,
+    recipeId,
+    title,
+    userId: 1,
+    mealType: "N/A",
+    course: "N/A",
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+}
+
+async function openRecipeEditor(title: string) {
+  fireEvent.click(await screen.findByRole("heading", { name: title }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit recipe" }));
+}
+
 describe("Cookmarked home", () => {
+  it("keeps the submitted recipe in the editor while the library refreshes", async () => {
+    const recipe = savedRecipe(1, "Original soup");
+    const refresh = Promise.withResolvers<Recipe[]>();
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce([recipe])
+      .mockReturnValue(refresh.promise);
+    const update = vi.fn().mockResolvedValue({ recipeId: recipe.recipeId });
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={{ ...fakeRecipeService(), update }}
+        recipeReader={{ list }}
+      />,
+    );
+    await openRecipeEditor(recipe.title);
+    const title = screen.getByLabelText(
+      "Recipe Title (Required)",
+    ) as HTMLInputElement;
+    fireEvent.change(title, { target: { value: "Updated soup" } });
+    const save = screen.getByRole("button", { name: "Save" });
+
+    await act(async () => fireEvent.click(save));
+
+    expect(title.value).toBe("Updated soup");
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(save);
+    expect(update).toHaveBeenCalledOnce();
+    await act(async () =>
+      refresh.resolve([{ ...recipe, title: "Updated soup" }]),
+    );
+    expect(screen.getByRole("heading", { name: "Updated soup" })).toBeTruthy();
+  });
+
+  it.each(["Original soup", "Another soup"])(
+    "keeps a newer editor session for %s open after the first save finishes",
+    async (nextRecipe) => {
+      const recipes = [
+        savedRecipe(1, "Original soup"),
+        savedRecipe(2, "Another soup"),
+      ];
+      const request = Promise.withResolvers<{ recipeId: number }>();
+      const update = vi.fn().mockReturnValue(request.promise);
+      render(
+        <App
+          authService={fakeAuthService().service}
+          recipeService={{ ...fakeRecipeService(), update }}
+          recipeReader={{ list: async () => recipes }}
+        />,
+      );
+      await openRecipeEditor("Original soup");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole("button", { name: "Home" }));
+      await openRecipeEditor(nextRecipe);
+      const title = screen.getByLabelText(
+        "Recipe Title (Required)",
+      ) as HTMLInputElement;
+      fireEvent.change(title, { target: { value: "Work in progress" } });
+
+      await act(async () => request.resolve({ recipeId: 1 }));
+
+      expect(screen.getByLabelText("Recipe Title (Required)")).toBe(title);
+      expect(title.value).toBe("Work in progress");
+    },
+  );
+
+  it("locks a draft's fields while its save is pending", async () => {
+    const item = { recipeId: 3, title: "Imported soup" };
+    const request = Promise.withResolvers<{ recipeId: number }>();
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={{
+          ...fakeRecipeService(),
+          saveDraft: () => request.promise,
+        }}
+        recipeReader={{ list: async () => [] }}
+        tempRecipeRepository={{ list: async () => [item], remove: vi.fn() }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("button", { name: item.title }));
+    const title = screen.getByLabelText("Recipe Title (Required)");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    expect(title.matches(":disabled")).toBe(true);
+    await act(async () => request.resolve({ recipeId: item.recipeId }));
+    expect(
+      screen.getByLabelText("Recipe Title (Required)").matches(":disabled"),
+    ).toBe(false);
+  });
+
+  it("keeps a saved draft when the inbox refresh fails", async () => {
+    const item = { recipeId: 3, title: "Imported soup" };
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce([item])
+      .mockRejectedValue(new Error("Refresh failed"));
+    const saveDraft = vi.fn().mockResolvedValue({ recipeId: item.recipeId });
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={{ ...fakeRecipeService(), saveDraft }}
+        recipeReader={{ list: async () => [] }}
+        tempRecipeRepository={{ list, remove: vi.fn() }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("button", { name: item.title }));
+    fireEvent.change(screen.getByLabelText("Recipe Title (Required)"), {
+      target: { value: "Saved draft" },
+    });
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" })),
+    );
+
+    expect(
+      screen.getByText("Draft saved. Unable to refresh the preview."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      (screen.getByLabelText("Recipe Title (Required)") as HTMLInputElement)
+        .value,
+    ).toBe("Saved draft");
+    expect(saveDraft).toHaveBeenCalledOnce();
+  });
+
+  it("shows a completed recipe's embed while editing its existing fields", async () => {
+    const update = vi.fn().mockResolvedValue({ recipeId: 3 });
+    const url = "https://www.instagram.com/p/Soup/";
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={{ ...fakeRecipeService(), update }}
+        recipeMetadataService={fakeRecipeMetadataService()}
+        recipeReader={{
+          list: async () => [
+            {
+              recipeId: 3,
+              userId: 5,
+              title: "Saved soup",
+              mealType: "N/A",
+              course: "N/A",
+              prepTime: "10 min",
+              servings: 1,
+              ingredients: "Water",
+              instructions: "Boil",
+              note: "Use stock",
+              url,
+              embed: { platform: "Instagram", postUrl: url },
+              createdAt: new Date(0),
+              updatedAt: new Date(0),
+            },
+          ],
+        }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("heading", { name: "Saved soup" }));
+    expect(screen.getByTitle("Instagram post")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Edit recipe" }));
+    expect(screen.getByTitle("Instagram post")).toBeDefined();
+    expect((screen.getByLabelText("Notes") as HTMLTextAreaElement).value).toBe(
+      "Use stock",
+    );
+    fireEvent.change(screen.getByLabelText("Source URL"), {
+      target: { value: "https://example.com/soup" },
+    });
+    expect(screen.queryByTitle("Instagram post")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("button", { name: "Edit recipe" });
+    expect(update).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({
+        note: "Use stock",
+        url: "https://example.com/soup",
+      }),
+    );
+  });
+
+  it("saves an unfinished draft and reopens its saved source embed from the inbox", async () => {
+    const original = "https://www.instagram.com/p/Original/";
+    const next = "https://www.instagram.com/p/Replacement/";
+    const item = {
+      recipeId: 3,
+      title: "Imported soup",
+      url: original,
+      embed: { platform: "Instagram" as const, postUrl: original },
+    };
+    const draft = {
+      title: "Soup draft",
+      url: next,
+      embed: { platform: "Instagram" as const, postUrl: next },
+      servings: null,
+      ingredients: "Water",
+      instructions: "",
+      mealType: "",
+      course: "",
+      prepTime: "",
+      note: "",
+      nutritionInfo: "",
+    };
+    const list = vi.fn().mockResolvedValue([item]);
+    const saveDraft = vi.fn(async () => {
+      list.mockResolvedValue([{ ...item, draft }]);
+      return { recipeId: 3 };
+    });
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={{ ...fakeRecipeService(), saveDraft }}
+        recipeMetadataService={fakeRecipeMetadataService()}
+        recipeReader={{ list: async () => [] }}
+        tempRecipeRepository={{ list, remove: vi.fn() }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Imported soup" }),
+    );
+    fireEvent.change(screen.getByLabelText("Source URL"), {
+      target: { value: next },
+    });
+    fireEvent.change(screen.getByLabelText("Recipe Title (Required)"), {
+      target: { value: "Soup draft" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await screen.findByText("Draft saved");
+
+    expect(saveDraft).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({
+        url: next,
+        title: "Soup draft",
+        servings: null,
+      }),
+    );
+    expect(screen.getByTitle("Instagram post").getAttribute("src")).toBe(
+      `${next}embed/`,
+    );
+    expect(
+      (screen.getByLabelText("Ingredients (Required)") as HTMLTextAreaElement)
+        .value,
+    ).toBe("Water");
+  });
+  it("keeps a pending draft save scoped to its inbox item", async () => {
+    const first = { recipeId: 1, title: "First capture" };
+    const second = { recipeId: 2, title: "Second capture" };
+    const list = vi.fn().mockResolvedValue([first, second]);
+    const request = Promise.withResolvers<void>();
+    const saveDraft = vi.fn(async (_id, draft) => {
+      await request.promise;
+      list.mockResolvedValue([{ ...first, draft }, second]);
+      return { recipeId: 1 };
+    });
+
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={{ ...fakeRecipeService(), saveDraft }}
+        recipeMetadataService={fakeRecipeMetadataService()}
+        recipeReader={{ list: async () => [] }}
+        tempRecipeRepository={{ list, remove: vi.fn() }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "First capture" }),
+    );
+    fireEvent.change(screen.getByLabelText("Recipe Title (Required)"), {
+      target: { value: "Saved first draft" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Second capture" }));
+    const secondPending = (
+      screen.getByRole("button", { name: "Save draft" }) as HTMLButtonElement
+    ).disabled;
+    fireEvent.change(screen.getByLabelText("Recipe Title (Required)"), {
+      target: { value: "Unsaved second draft" },
+    });
+
+    await act(async () => request.resolve());
+
+    expect(
+      (screen.getByLabelText("Recipe Title (Required)") as HTMLInputElement)
+        .value,
+    ).toBe("Unsaved second draft");
+    expect(secondPending).toBe(false);
+    expect(screen.queryByText("Draft saved")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "First capture" }));
+    expect(screen.getByText("Draft saved")).toBeTruthy();
+    expect(
+      (screen.getByLabelText("Recipe Title (Required)") as HTMLInputElement)
+        .value,
+    ).toBe("Saved first draft");
+  });
+
+  it("resets the source preview when returning to a draft before its save finishes", async () => {
+    const url = "https://www.instagram.com/p/Pending/";
+    const first = {
+      recipeId: 1,
+      title: "First capture",
+      url,
+      embed: { platform: "Instagram" as const, postUrl: url },
+    };
+    const second = { recipeId: 2, title: "Second capture" };
+    const request = Promise.withResolvers<{ recipeId: number }>();
+    const saveDraft = vi.fn(() => request.promise);
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeReader={{ list: async () => [] }}
+        recipeService={{ ...fakeRecipeService(), saveDraft }}
+        tempRecipeRepository={{
+          list: async () => [first, second],
+          remove: vi.fn(),
+        }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("button", { name: first.title }));
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: second.title }));
+    fireEvent.click(screen.getByRole("button", { name: first.title }));
+    expect(
+      (screen.getByRole("button", { name: "Save draft" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    fireEvent.change(screen.getByLabelText("Source URL"), {
+      target: { value: "https://example.com/other" },
+    });
+    expect(screen.queryByTitle("Instagram post")).toBeNull();
+
+    await act(async () => request.resolve({ recipeId: first.recipeId }));
+
+    expect(
+      (screen.getByLabelText("Source URL") as HTMLInputElement).value,
+    ).toBe(url);
+    expect(screen.getByTitle("Instagram post")).toBeTruthy();
+  });
+
   it("updates the editor source when switching inbox items", async () => {
     const repo: TempRecipeRepository = {
       list: vi.fn().mockResolvedValue([
@@ -114,6 +477,52 @@ describe("Cookmarked home", () => {
     expect(
       await screen.findByRole("button", { name: "Imported pasta" }),
     ).toBeDefined();
+  });
+
+  it("shows a recovered capture preview for an existing draft with the same URL", async () => {
+    const url = "https://www.instagram.com/p/Retry/";
+    const item = {
+      recipeId: 11,
+      title: "Imported pasta",
+      url,
+      draft: { ...recipeInput, title: "Keep draft", url },
+    };
+    const list = vi.fn().mockResolvedValue([item]);
+    const capture = vi.fn(async () => {
+      const updated = {
+        ...item,
+        embed: { platform: "Instagram" as const, postUrl: url },
+      };
+      list.mockResolvedValue([updated]);
+      return { ...updated, duplicate: true };
+    });
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeReader={{ list: async () => [] }}
+        recipeService={fakeRecipeService()}
+        tempRecipeRepository={{ list, capture, remove: vi.fn() }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("button", { name: item.title }));
+    expect(screen.queryByTitle("Instagram post")).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Open original post" })
+        .getAttribute("href"),
+    ).toBe(url);
+
+    fireEvent.change(screen.getByLabelText("Recipe URL"), {
+      target: { value: url },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import URL" }));
+
+    expect(await screen.findByTitle("Instagram post")).toBeTruthy();
+    expect(
+      (screen.getByLabelText("Recipe Title (Required)") as HTMLInputElement)
+        .value,
+    ).toBe("Keep draft");
   });
 
   it("accepts a recipe URL from the import inbox hook", async () => {
