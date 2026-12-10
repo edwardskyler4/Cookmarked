@@ -519,6 +519,21 @@ the recorded history. The linked project already has the earlier capture and
 conversion migrations applied; it still needs the reconciliation migrations.
 
 
+## Known issues
+
+- **Overlapping recipe saves can overwrite a newer edit.** Closing and reopening
+  a recipe while a save is pending allows another save. If the earlier request
+  finishes last, it can overwrite the newer edit. Wait for the save to finish
+  before reopening the same recipe.
+- **Recipe details can stay stale after a successful save.** If the library fails
+  to refresh after the write, the editor closes and displays the previous values
+  without a refresh error. Reload the app and confirm the saved values before
+  editing the recipe again.
+- **Releasing the frontend first can create duplicate recipes.** The previous
+  `recipes_save` Edge Function treats edits and draft saves with all required
+  fields as new recipes. Apply pending database migrations and deploy the updated
+  Edge Functions before releasing the frontend.
+
 ## Things to do later
 
 - [x] **Improve long recipe-name display.** Determine where recipe titles are rendered in cards, menus, and planner entries. Add a consistent visual truncation rule—such as a single-line ellipsis for compact cards and a multi-line clamp where appropriate—while preserving the full title in an accessible label or tooltip. Verify that the layout still works for very long titles on desktop and mobile widths.
