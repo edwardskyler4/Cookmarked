@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import SocialPostEmbed from "../../src/ui/components/SocialPostEmbed";
 
 afterEach(cleanup);
@@ -12,6 +18,53 @@ const first = {
 };
 
 describe("social post preview", () => {
+  it("keeps the Instagram frame out of view until the post mounts", () => {
+    render(<SocialPostEmbed sourceUrl={sourceUrl} embed={first} />);
+
+    const frame = screen.getByTitle("Instagram post");
+
+    expect(frame.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("stops showing a blocked Instagram frame after the preview times out", () => {
+    vi.useFakeTimers();
+    try {
+      render(<SocialPostEmbed sourceUrl={sourceUrl} embed={first} />);
+      fireEvent.load(screen.getByTitle("Instagram post"));
+
+      act(() => vi.advanceTimersByTime(8_000));
+
+      expect(screen.queryByTitle("Instagram post")).toBeNull();
+      expect(screen.getByText("In-app preview unavailable.")).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps an Instagram frame after it reports that the post mounted", () => {
+    vi.useFakeTimers();
+    try {
+      render(<SocialPostEmbed sourceUrl={sourceUrl} embed={first} />);
+      const frame = screen.getByTitle("Instagram post") as HTMLIFrameElement;
+
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            origin: "https://www.instagram.com",
+            source: frame.contentWindow,
+            data: JSON.stringify({ type: "MOUNTED", details: {} }),
+          }),
+        );
+        vi.advanceTimersByTime(8_000);
+      });
+
+      expect(screen.getByTitle("Instagram post")).toBe(frame);
+      expect(frame.hasAttribute("aria-hidden")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the original link available during frame loading", () => {
     render(<SocialPostEmbed sourceUrl={sourceUrl} embed={first} />);
 

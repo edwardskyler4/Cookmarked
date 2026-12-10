@@ -2,6 +2,24 @@ import { describe, expect, it, vi } from "vitest";
 import { createHttpMetadataProvider } from "../../supabase/functions/_shared/services/metadataProvider";
 
 describe("createHttpMetadataProvider", () => {
+  it("reports the final page URL for a Facebook share link", async () => {
+    const directUrl = "https://www.facebook.com/reel/123/";
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.redirect(directUrl))
+      .mockResolvedValueOnce(
+        new Response('<meta property="og:title" content="Pasta">', {
+          headers: { "Content-Type": "text/html" },
+        }),
+      );
+
+    await expect(
+      createHttpMetadataProvider(fetcher).fetch(
+        "https://www.facebook.com/share/r/ABC/",
+      ),
+    ).resolves.toMatchObject({ title: "Pasta", resolvedUrl: directUrl });
+  });
+
   it("extracts metadata from a response at the 10 MB limit", async () => {
     const tag = '<meta property="og:title" content="Soup">';
     const body = tag + " ".repeat(10_000_000 - tag.length);

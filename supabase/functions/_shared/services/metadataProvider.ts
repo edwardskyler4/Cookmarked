@@ -151,7 +151,11 @@ export function createHttpMetadataProvider(
           )
             return null;
           const body = await readBody(response, controller.signal);
-          return body === null ? null : extract(body, current);
+          if (body === null) return null;
+          return {
+            ...extract(body, current),
+            ...(current !== canonicalUrl ? { resolvedUrl: current } : {}),
+          };
         } catch {
           return null;
         } finally {

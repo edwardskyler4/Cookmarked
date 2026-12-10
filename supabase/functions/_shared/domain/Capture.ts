@@ -11,6 +11,7 @@ export type PlatformApiStatus =
   | "not_attempted";
 
 export interface CaptureMetadata {
+  resolvedUrl?: string;
   title?: string;
   description?: string;
   thumbnailUrl?: string;

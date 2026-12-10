@@ -6,7 +6,13 @@ import {
 import { ApiError, readJson } from "../_shared/ui/apiError.ts";
 import { jsonResponse } from "../_shared/ui/http.ts";
 import { getRecipeMetadata } from "../_shared/services/getRecipeMetadata.ts";
-export function createMetadataRequestHandler(config: FunctionConfig) {
+import type { CaptureMetadataProvider } from "../_shared/domain/Capture.ts";
+import { createHttpMetadataProvider } from "../_shared/services/metadataProvider.ts";
+
+export function createMetadataRequestHandler(
+  config: FunctionConfig,
+  provider?: CaptureMetadataProvider,
+) {
   return createUserEndpoint(
     "recipe_metadata",
     config,
@@ -16,11 +22,16 @@ export function createMetadataRequestHandler(config: FunctionConfig) {
         throw new ApiError("missing_url");
       }
 
-      const metadata = getRecipeMetadata(body.url);
+      const metadata = await getRecipeMetadata(body.url, provider);
 
       return jsonResponse(200, metadata, headers);
     },
   );
 }
 if (typeof Deno !== "undefined")
-  Deno.serve(createMetadataRequestHandler(environmentConfig()));
+  Deno.serve(
+    createMetadataRequestHandler(
+      environmentConfig(),
+      createHttpMetadataProvider(),
+    ),
+  );

@@ -1,15 +1,19 @@
 import type { Recipe } from "../../domain/models/Recipe";
 import { socialPostTarget } from "../../../supabase/functions/_shared/domain/SocialEmbed";
 import SocialPostEmbed from "../components/SocialPostEmbed";
+import RecipeThumbnail from "../components/RecipeThumbnail";
+import type { RecipeMetadataService } from "../../services/recipeMetadataService";
 
 type RecipeDetailsPageProps = {
   recipe: Recipe;
+  recipeMetadataService: RecipeMetadataService;
   onBack: () => void;
   onEdit?: () => void;
 };
 
 export default function RecipeDetailsPage({
   recipe,
+  recipeMetadataService,
   onBack,
   onEdit,
 }: RecipeDetailsPageProps) {
@@ -26,9 +30,17 @@ export default function RecipeDetailsPage({
       </button>
 
       <h2>{recipe.title}</h2>
+      <RecipeThumbnail
+        thumbnailUrl={recipe.thumbnailUrl}
+        sourceUrl={recipe.url}
+        recipeMetadataService={recipeMetadataService}
+        className="recipe-thumbnail-preview"
+        alt="Recipe thumbnail"
+      />
       <SocialPostEmbed
         sourceUrl={recipe.url}
         embed={recipe.embed}
+        recipeMetadataService={recipeMetadataService}
         linkLabel={isSocial ? "Open original post" : "View Original Recipe"}
       />
       {onEdit && (

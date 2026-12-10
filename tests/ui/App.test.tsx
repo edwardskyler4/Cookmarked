@@ -9,6 +9,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -611,6 +612,85 @@ describe("Cookmarked home", () => {
       await screen.findByRole("heading", { name: "New recipe" }),
     ).toBeDefined();
     expect(loadCount).toBe(2);
+  });
+
+  it.each([false, true])(
+    "resolves a Facebook share link in a library view (editing: %s)",
+    async (editing) => {
+      const url = "https://www.facebook.com/share/r/Recipe/";
+      const resolvedPostUrl = "https://www.facebook.com/reel/123/";
+      const recipe: Recipe = {
+        ...savedRecipe(7, "Facebook pasta"),
+        url,
+        embed: { platform: "Facebook", postUrl: url },
+      };
+      const getMetadata = vi
+        .fn()
+        .mockResolvedValue({ sourceUrl: url, resolvedPostUrl });
+      render(
+        <App
+          authService={fakeAuthService().service}
+          recipeService={{ ...fakeRecipeService(), update: vi.fn() }}
+          recipeMetadataService={{ getMetadata }}
+          recipeReader={{ list: async () => [recipe] }}
+        />,
+      );
+      if (editing) await openRecipeEditor(recipe.title);
+      else
+        fireEvent.click(
+          await screen.findByRole("heading", { name: recipe.title }),
+        );
+
+      const frame = await screen.findByTitle("Facebook post");
+
+      expect(new URL(frame.getAttribute("src")!).searchParams.get("href")).toBe(
+        resolvedPostUrl,
+      );
+    },
+  );
+
+  it("refreshes an expired social thumbnail on a library card", async () => {
+    const url = "https://www.instagram.com/reel/Pasta/";
+    const thumbnailUrl = "https://scontent.cdninstagram.com/expired.jpg";
+    const freshUrl = "https://scontent.cdninstagram.com/fresh.jpg";
+    const recipe = { ...savedRecipe(7, "Tomato pasta"), url, thumbnailUrl };
+    const getMetadata = vi
+      .fn()
+      .mockResolvedValue({ sourceUrl: url, thumbnailUrl: freshUrl });
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={fakeRecipeService()}
+        recipeMetadataService={{ getMetadata }}
+        recipeReader={{ list: async () => [recipe] }}
+      />,
+    );
+    const card = (
+      await screen.findByRole("heading", { name: recipe.title })
+    ).closest("article")!;
+
+    fireEvent.error(card.querySelector("img")!);
+
+    await waitFor(() =>
+      expect(card.querySelector("img")?.getAttribute("src")).toBe(freshUrl),
+    );
+  });
+
+  it("uses the saved thumbnail on a library card", async () => {
+    const thumbnailUrl = "https://example.com/pasta.jpg";
+    const recipe = { ...savedRecipe(7, "Tomato pasta"), thumbnailUrl };
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={fakeRecipeService()}
+        recipeReader={{ list: async () => [recipe] }}
+      />,
+    );
+
+    const heading = await screen.findByRole("heading", { name: recipe.title });
+    const image = heading.closest("article")?.querySelector("img");
+
+    expect(image?.getAttribute("src")).toBe(thumbnailUrl);
   });
 
   it("shows the recipe library on startup", async () => {

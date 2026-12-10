@@ -23,6 +23,7 @@ import type { TempRecipeRepository } from "./domain/repositories/TempRecipeRepos
 import { convertTempRecipe } from "./services/convertTempRecipe";
 import type { RecipeMetadataService } from "./services/recipeMetadataService";
 import RecipeDetailsPage from "./ui/routes/RecipeDetailsPage";
+import RecipeThumbnail from "./ui/components/RecipeThumbnail";
 
 import type { ShareTargetService } from "./services/shareTargetService";
 import { captureLink } from "./services/captureService";
@@ -427,7 +428,13 @@ function SignedInApp({
                         className="recipe-image-placeholder"
                         aria-hidden="true"
                       >
-                        {index === 0 && <img src="/logo.jpg" alt="" />}
+                        <RecipeThumbnail
+                          thumbnailUrl={recipe.thumbnailUrl}
+                          sourceUrl={recipe.url}
+                          recipeMetadataService={recipeMetadataService}
+                          fallback={index === 0 ? "/logo.jpg" : undefined}
+                          alt=""
+                        />
                       </div>
                       <div className="recipe-card-content">
                         <p className="recipe-kicker">
@@ -501,6 +508,7 @@ function SignedInApp({
             ) : (
               <RecipeDetailsPage
                 recipe={selectedRecipe}
+                recipeMetadataService={recipeMetadataService}
                 onBack={() => setSelectedRecipeId(null)}
                 onEdit={
                   updateRecipe

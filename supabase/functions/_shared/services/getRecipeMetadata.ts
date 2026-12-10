@@ -2,6 +2,8 @@ import {
   RecipeMetadataError,
   type RecipeMetadata,
 } from "../domain/RecipeMetadata.ts";
+import type { CaptureMetadataProvider } from "../domain/Capture.ts";
+import { isFacebookShareUrl, socialPostTarget } from "../domain/SocialEmbed.ts";
 function validateSourceUrl(value: unknown): URL | null {
   if (typeof value !== "string" || value.length > 2048) {
     return null;
@@ -70,16 +72,29 @@ function detectPlatform(url: URL): RecipeMetadata["platform"] | null {
   return null;
 }
 
-export function getRecipeMetadata(value: unknown): RecipeMetadata {
+export async function getRecipeMetadata(
+  value: unknown,
+  provider?: CaptureMetadataProvider,
+): Promise<RecipeMetadata> {
   const sourceUrl = validateSourceUrl(value);
   if (!sourceUrl) throw new RecipeMetadataError("invalid_source_url");
   const platform = detectPlatform(sourceUrl);
   if (!platform) throw new RecipeMetadataError("unsupported_platform");
+  const metadata = await provider?.fetch(sourceUrl.href);
+  const resolved =
+    metadata?.resolvedUrl && isFacebookShareUrl(sourceUrl.href)
+      ? socialPostTarget(metadata.resolvedUrl)?.reference
+      : undefined;
+  const resolvedPostUrl =
+    resolved?.platform === "Facebook" && !isFacebookShareUrl(resolved.postUrl)
+      ? resolved.postUrl
+      : undefined;
   return {
-    title: null,
-    description: null,
-    thumbnailUrl: null,
+    title: metadata?.title ?? null,
+    description: metadata?.description ?? null,
+    thumbnailUrl: metadata?.thumbnailUrl ?? null,
     platform,
     sourceUrl: sourceUrl.href,
+    ...(resolvedPostUrl ? { resolvedPostUrl } : {}),
   };
 }
