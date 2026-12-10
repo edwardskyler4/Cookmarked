@@ -11,6 +11,7 @@ declare
   captured jsonb;
   temp_id integer;
   saved_id integer;
+  error_field text;
   original text := 'https://instagram.com/reel/Original/?igsh=tracking';
   replacement text := 'https://www.facebook.com/photo?fbid=123';
   original_embed jsonb := '{"platform":"Instagram","postUrl":"https://www.instagram.com/reel/Original/"}';
@@ -31,6 +32,13 @@ begin
     raise exception 'Arbitrary embed markup accepted';
   exception when invalid_parameter_value then null; end;
 
+  begin
+    perform public.save_recipe_edit(temp_id, U&'{"prep_time":"−\00A05 min"}'::jsonb, true);
+    raise exception 'Editing a draft accepted negative prep time';
+  exception when invalid_parameter_value then
+    get stacked diagnostics error_field = pg_exception_hint;
+    if error_field is distinct from 'prep_time' then raise; end if;
+  end;
   perform public.save_recipe_edit(temp_id, jsonb_build_object('title', '', 'url', replacement, 'embed', replacement_embed), true);
   if not exists (select 1 from public.temp_recipe where recipe_id=temp_id and url=original and draft->'embed'=replacement_embed) then
     raise exception 'Saving an unfinished draft must preserve capture identity and save the replacement embed';
@@ -45,6 +53,13 @@ begin
   if (public.convert_temp_recipe(temp_id, completed)->>'recipeId')::integer is distinct from saved_id then
     raise exception 'Conversion retry did not return the existing recipe';
   end if;
+  begin
+    perform public.save_recipe_edit(saved_id, completed || '{"prep_time":"-5 min"}', false);
+    raise exception 'Editing a completed recipe accepted negative prep time';
+  exception when invalid_parameter_value then
+    get stacked diagnostics error_field = pg_exception_hint;
+    if error_field is distinct from 'prep_time' then raise; end if;
+  end;
   perform public.save_recipe_edit(saved_id, completed || '{"url":"https://example.com/recipe"}', false);
   if not exists (select 1 from public.recipe where recipe_id=saved_id and url='https://example.com/recipe' and embed is null) then
     raise exception 'Changing a completed recipe source must clear the previous embed';

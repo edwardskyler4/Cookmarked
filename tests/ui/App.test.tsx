@@ -13,6 +13,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
+import type { Recipe } from "../../src/domain/models/Recipe";
 import type { RecipeReader } from "../../src/domain/repositories/RecipeReader";
 import type { TempRecipeRepository } from "../../src/domain/repositories/TempRecipeRepository";
 
@@ -20,7 +21,154 @@ import { fakeAuthService } from "../fakes/authService";
 
 afterEach(cleanup);
 
+function savedRecipe(recipeId: number, title: string): Recipe {
+  return {
+    ...recipeInput,
+    recipeId,
+    title,
+    userId: 1,
+    mealType: "N/A",
+    course: "N/A",
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+}
+
+async function openRecipeEditor(title: string) {
+  fireEvent.click(await screen.findByRole("heading", { name: title }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit recipe" }));
+}
+
 describe("Cookmarked home", () => {
+  it("keeps the submitted recipe in the editor while the library refreshes", async () => {
+    const recipe = savedRecipe(1, "Original soup");
+    const refresh = Promise.withResolvers<Recipe[]>();
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce([recipe])
+      .mockReturnValue(refresh.promise);
+    const update = vi.fn().mockResolvedValue({ recipeId: recipe.recipeId });
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={{ ...fakeRecipeService(), update }}
+        recipeReader={{ list }}
+      />,
+    );
+    await openRecipeEditor(recipe.title);
+    const title = screen.getByLabelText(
+      "Recipe Title (Required)",
+    ) as HTMLInputElement;
+    fireEvent.change(title, { target: { value: "Updated soup" } });
+    const save = screen.getByRole("button", { name: "Save" });
+
+    await act(async () => fireEvent.click(save));
+
+    expect(title.value).toBe("Updated soup");
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(save);
+    expect(update).toHaveBeenCalledOnce();
+    await act(async () =>
+      refresh.resolve([{ ...recipe, title: "Updated soup" }]),
+    );
+    expect(screen.getByRole("heading", { name: "Updated soup" })).toBeTruthy();
+  });
+
+  it.each(["Original soup", "Another soup"])(
+    "keeps a newer editor session for %s open after the first save finishes",
+    async (nextRecipe) => {
+      const recipes = [
+        savedRecipe(1, "Original soup"),
+        savedRecipe(2, "Another soup"),
+      ];
+      const request = Promise.withResolvers<{ recipeId: number }>();
+      const update = vi.fn().mockReturnValue(request.promise);
+      render(
+        <App
+          authService={fakeAuthService().service}
+          recipeService={{ ...fakeRecipeService(), update }}
+          recipeReader={{ list: async () => recipes }}
+        />,
+      );
+      await openRecipeEditor("Original soup");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole("button", { name: "Home" }));
+      await openRecipeEditor(nextRecipe);
+      const title = screen.getByLabelText(
+        "Recipe Title (Required)",
+      ) as HTMLInputElement;
+      fireEvent.change(title, { target: { value: "Work in progress" } });
+
+      await act(async () => request.resolve({ recipeId: 1 }));
+
+      expect(screen.getByLabelText("Recipe Title (Required)")).toBe(title);
+      expect(title.value).toBe("Work in progress");
+    },
+  );
+
+  it("locks a draft's fields while its save is pending", async () => {
+    const item = { recipeId: 3, title: "Imported soup" };
+    const request = Promise.withResolvers<{ recipeId: number }>();
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={{
+          ...fakeRecipeService(),
+          saveDraft: () => request.promise,
+        }}
+        recipeReader={{ list: async () => [] }}
+        tempRecipeRepository={{ list: async () => [item], remove: vi.fn() }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("button", { name: item.title }));
+    const title = screen.getByLabelText("Recipe Title (Required)");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    expect(title.matches(":disabled")).toBe(true);
+    await act(async () => request.resolve({ recipeId: item.recipeId }));
+    expect(
+      screen.getByLabelText("Recipe Title (Required)").matches(":disabled"),
+    ).toBe(false);
+  });
+
+  it("keeps a saved draft when the inbox refresh fails", async () => {
+    const item = { recipeId: 3, title: "Imported soup" };
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce([item])
+      .mockRejectedValue(new Error("Refresh failed"));
+    const saveDraft = vi.fn().mockResolvedValue({ recipeId: item.recipeId });
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={{ ...fakeRecipeService(), saveDraft }}
+        recipeReader={{ list: async () => [] }}
+        tempRecipeRepository={{ list, remove: vi.fn() }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("button", { name: item.title }));
+    fireEvent.change(screen.getByLabelText("Recipe Title (Required)"), {
+      target: { value: "Saved draft" },
+    });
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" })),
+    );
+
+    expect(
+      screen.getByText("Draft saved. Unable to refresh the preview."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      (screen.getByLabelText("Recipe Title (Required)") as HTMLInputElement)
+        .value,
+    ).toBe("Saved draft");
+    expect(saveDraft).toHaveBeenCalledOnce();
+  });
+
   it("shows a completed recipe's embed while editing its existing fields", async () => {
     const update = vi.fn().mockResolvedValue({ recipeId: 3 });
     const url = "https://www.instagram.com/p/Soup/";

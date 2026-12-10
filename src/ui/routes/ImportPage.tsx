@@ -55,7 +55,9 @@ type ImportPageProps = {
   tempRecipe?: TempRecipe;
   recipe?: Recipe;
   saveRecipe?: RecipeService["create"];
-  saveDraft?: (draft: UnfinishedRecipeDraft) => Promise<unknown>;
+  saveDraft?: (
+    draft: UnfinishedRecipeDraft,
+  ) => Promise<"saved" | "refresh_failed">;
   onSaved?: () => void | Promise<void>;
   onCancel?: () => void;
 };
@@ -87,12 +89,12 @@ export default function ImportPage(props: ImportPageProps) {
       setSaveState={(state) =>
         setSaveStates((current) => ({ ...current, [editor]: state }))
       }
-      showSaveSuccess={(unfinished) =>
+      showSaveSuccess={(unfinished, message) =>
         setSaveStates((current) => ({
           ...current,
           [editor]: {
             draftVersion: unfinished ? draftVersion + 1 : draftVersion,
-            saved: unfinished ? "Draft saved" : "Recipe saved",
+            saved: message,
           },
           ...(!unfinished &&
           tempRecipe &&
@@ -134,7 +136,7 @@ function RecipeEditor({
 }: ImportPageProps & {
   saveState: EditorSaveState;
   setSaveState: (state: EditorSaveState) => void;
-  showSaveSuccess: (unfinished: boolean) => void;
+  showSaveSuccess: (unfinished: boolean, message: string) => void;
   beginSave: () => boolean;
   endSave: () => void;
 }) {
@@ -198,10 +200,7 @@ function RecipeEditor({
           servings > 2147483647
         )
           nextErrors.servingSize = servingsMessage;
-      } else if (
-        field.name === "prepTime" &&
-        /[-−]\s*\d/.test(field.value)
-      ) {
+      } else if (field.name === "prepTime" && /[-−]\s*\d/.test(field.value)) {
         nextErrors.prepTime = "Prep time cannot be negative.";
       } else if (
         (field.name === "title" || field.name === "prepTime") &&
@@ -303,22 +302,31 @@ function RecipeEditor({
           "",
         thumbnailUrl: text("thumbnailUrl"),
       };
+      let message = "Recipe saved";
       if (unfinished && saveDraft) {
-        await saveDraft(draft);
+        const result = await saveDraft(draft);
+        message =
+          result === "refresh_failed"
+            ? "Draft saved. Unable to refresh the preview."
+            : "Draft saved";
       } else {
         await (saveRecipe ?? recipeService.create)({
           ...draft,
           servings: Number(text("servingSize")),
         });
-        form.reset();
-        void onSaved?.();
+        if (recipe) {
+          await onSaved?.();
+        } else {
+          form.reset();
+          void onSaved?.();
+        }
       }
       metadataRequestId.current++;
       setMetadataLoading(false);
       setMetadata(null);
       setMetadataError(null);
       setEditedSource(null);
-      showSaveSuccess(unfinished);
+      showSaveSuccess(unfinished, message);
     } catch (failure) {
       if (
         failure instanceof RecipeSaveError &&
@@ -372,6 +380,7 @@ function RecipeEditor({
 
   function validationAttributes(name: string) {
     return {
+      disabled: pending,
       "aria-labelledby": `${name}-label`,
       "aria-invalid": errors[name] ? true : undefined,
       "aria-describedby": errors[name] ? `${name}-error` : undefined,
@@ -549,6 +558,7 @@ function RecipeEditor({
           <span>Description</span>
           <textarea
             name="description"
+            disabled={pending}
             defaultValue={initial?.description ?? ""}
             rows={3}
             placeholder="Describe the recipe..."
@@ -589,6 +599,7 @@ function RecipeEditor({
             <span>Meal Type</span>
             <select
               name="mealType"
+              disabled={pending}
               defaultValue={
                 initial?.mealType === "N/A" ? "" : (initial?.mealType ?? "")
               }
@@ -605,6 +616,7 @@ function RecipeEditor({
             <span>Course</span>
             <select
               name="course"
+              disabled={pending}
               defaultValue={
                 initial?.course === "N/A" ? "" : (initial?.course ?? "")
               }
@@ -680,13 +692,19 @@ function RecipeEditor({
           <span>Nutritional Information</span>
           <textarea
             name="nutrition"
+            disabled={pending}
             rows={4}
             defaultValue={initial?.nutritionInfo ?? ""}
           />
         </label>
         <label className="editor-field" style={fieldStyle}>
           <span>Notes</span>
-          <textarea name="notes" rows={4} defaultValue={initial?.note ?? ""} />
+          <textarea
+            name="notes"
+            rows={4}
+            defaultValue={initial?.note ?? ""}
+            disabled={pending}
+          />
         </label>
         <div className="editor-actions">
           <button className="filter-chip" type="reset" disabled={pending}>

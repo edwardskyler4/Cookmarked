@@ -116,7 +116,9 @@ function SignedInApp({
     pendingShare && tempRecipeRepository?.capture ? "add" : "home",
   );
   const [selectedRecipeId, setSelectedRecipeId] = useState<number | null>(null);
-  const [editingRecipe, setEditingRecipe] = useState(false);
+  const [editSession, setEditSession] = useState<{ recipeId: number } | null>(
+    null,
+  );
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [selectedFilter, setSelectedFilter] = useState("All recipes");
@@ -459,7 +461,8 @@ function SignedInApp({
           )}
           {page === "home" &&
             selectedRecipe &&
-            (editingRecipe && updateRecipe ? (
+            (editSession?.recipeId === selectedRecipe.recipeId &&
+            updateRecipe ? (
               <ImportPage
                 recipeService={recipeService}
                 recipeMetadataService={recipeMetadataService}
@@ -469,15 +472,21 @@ function SignedInApp({
                 }
                 onSaved={async () => {
                   await reloadRecipes();
-                  setEditingRecipe(false);
+                  setEditSession((current) =>
+                    current === editSession ? null : current,
+                  );
                 }}
-                onCancel={() => setEditingRecipe(false)}
+                onCancel={() => setEditSession(null)}
               />
             ) : (
               <RecipeDetailsPage
                 recipe={selectedRecipe}
                 onBack={() => setSelectedRecipeId(null)}
-                onEdit={updateRecipe ? () => setEditingRecipe(true) : undefined}
+                onEdit={
+                  updateRecipe
+                    ? () => setEditSession({ recipeId: selectedRecipe.recipeId })
+                    : undefined
+                }
               />
             ))}
           {page === "planner" && <PlannerPage />}
@@ -573,19 +582,25 @@ function SignedInApp({
                 saveDraft={
                   selectedTempRecipe && saveDraft
                     ? async (draft) => {
-                        await saveDraft(selectedTempRecipe.recipeId, draft);
-                        const items = await tempRecipeRepository?.list();
-                        const saved = items?.find(
-                          (item) =>
-                            item.recipeId === selectedTempRecipe.recipeId,
+                        const { recipeId } = selectedTempRecipe;
+                        await saveDraft(recipeId, draft);
+                        const items = await tempRecipeRepository
+                          ?.list()
+                          .catch(() => undefined);
+                        const refreshed = items?.find(
+                          (item) => item.recipeId === recipeId,
                         );
-                        if (saved) {
-                          setTempRecipes((current) =>
-                            current.map((item) =>
-                              item.recipeId === saved.recipeId ? saved : item,
-                            ),
-                          );
-                        }
+                        setTempRecipes((current) =>
+                          current.map((item) =>
+                            item.recipeId === recipeId
+                              ? {
+                                  ...(refreshed ?? item),
+                                  draft: refreshed?.draft ?? draft,
+                                }
+                              : item,
+                          ),
+                        );
+                        return refreshed ? "saved" : "refresh_failed";
                       }
                     : undefined
                 }
@@ -632,7 +647,7 @@ function SignedInApp({
               aria-current={page === type ? "page" : undefined}
               onClick={() => {
                 setSelectedRecipeId(null);
-                setEditingRecipe(false);
+                setEditSession(null);
                 setPage(type);
               }}
               key={label}

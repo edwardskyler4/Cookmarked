@@ -279,6 +279,10 @@ begin
       raise exception 'Invalid recipe field' using errcode='22023', hint=field;
     end if;
   end loop;
+  -- Match the Edge Function's negative prep-time rule, including JS whitespace.
+  if (p_recipe->>'prep_time') ~ U&'[-−][\0009-\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]*[0-9]' then
+    raise exception 'Invalid recipe field' using errcode='22023', hint='prep_time';
+  end if;
   if nullif(p_recipe->'servings', 'null'::jsonb) is not null then
     if pg_catalog.jsonb_typeof(p_recipe->'servings') <> 'number' then
       raise exception 'Invalid recipe field' using errcode='22023', hint='servings';
