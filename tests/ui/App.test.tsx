@@ -43,6 +43,205 @@ async function openRecipeEditor(title: string) {
 }
 
 describe("Cookmarked home", () => {
+  it("uses the default recipe image when a thumbnail is missing", async () => {
+    render(
+      <App
+        recipeMetadataService={fakeRecipeMetadataService()}
+        authService={fakeAuthService().service}
+        recipeReader={{
+          list: async () => [
+            {
+              recipeId: 1,
+              userId: 42,
+              title: "Recipe without an image",
+              mealType: "N/A",
+              course: "N/A",
+              thumbnailUrl: undefined,
+              createdAt: new Date("2026-01-01T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+            },
+            {
+              recipeId: 2,
+              userId: 42,
+              title: "Recipe with an image",
+              mealType: "N/A",
+              course: "N/A",
+              thumbnailUrl: "https://example.com/recipe.jpg",
+              createdAt: new Date("2026-01-02T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
+            },
+          ],
+        }}
+        recipeService={fakeRecipeService()}
+      />,
+    );
+
+    await screen.findByText("Recipe without an image");
+
+    const cards = screen.getAllByRole("article");
+    expect(cards[0].querySelector("img")?.getAttribute("src")).toBe(
+      "/load-bearing-egg.webp",
+    );
+    expect(cards[1].querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/recipe.jpg",
+    );
+  });
+
+  it("searches recipe titles case-insensitively after normalizing whitespace", async () => {
+    render(
+      <App
+        recipeMetadataService={fakeRecipeMetadataService()}
+        authService={fakeAuthService().service}
+        recipeReader={{
+          list: async () => [
+            {
+              recipeId: 1,
+              userId: 42,
+              title: "Chocolate Cake",
+              mealType: "N/A",
+              course: "Dessert",
+              createdAt: new Date("2026-01-01T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+            },
+            {
+              recipeId: 2,
+              userId: 42,
+              title: "Tomato Soup",
+              mealType: "N/A",
+              course: "N/A",
+              createdAt: new Date("2026-01-02T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
+            },
+          ],
+        }}
+        recipeService={fakeRecipeService()}
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "Chocolate Cake" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search recipes" }), {
+      target: { value: "  chocolate   cake  " },
+    });
+
+    expect(screen.getByRole("heading", { name: "Chocolate Cake" })).toBeDefined();
+    expect(
+      screen.queryByRole("heading", { name: "Tomato Soup" }),
+    ).toBeNull();
+  });
+
+  it("searches recipe notes and descriptions", async () => {
+    render(
+      <App
+        recipeMetadataService={fakeRecipeMetadataService()}
+        authService={fakeAuthService().service}
+        recipeReader={{
+          list: async () => [
+            {
+              recipeId: 1,
+              userId: 42,
+              title: "Sunday Dinner",
+              note: "Family favorite",
+              mealType: "Dinner",
+              course: "Entree",
+              createdAt: new Date("2026-01-01T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+            },
+            {
+              recipeId: 2,
+              userId: 42,
+              title: "Weeknight Meal",
+              description: "A quick meal for busy evenings",
+              mealType: "Dinner",
+              course: "Entree",
+              createdAt: new Date("2026-01-02T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
+            },
+          ],
+        }}
+        recipeService={fakeRecipeService()}
+      />,
+    );
+
+    const search = await screen.findByRole("searchbox", {
+      name: "Search recipes",
+    });
+    await screen.findByRole("heading", { name: "Sunday Dinner" });
+    fireEvent.change(search, { target: { value: "FAMILY" } });
+    expect(screen.getByRole("heading", { name: "Sunday Dinner" })).toBeDefined();
+    expect(
+      screen.queryByRole("heading", { name: "Weeknight Meal" }),
+    ).toBeNull();
+
+    fireEvent.change(search, { target: { value: "  QUICK   MEAL " } });
+    expect(screen.getByRole("heading", { name: "Weeknight Meal" })).toBeDefined();
+    expect(
+      screen.queryByRole("heading", { name: "Sunday Dinner" }),
+    ).toBeNull();
+  });
+
+  it("filters recipes by meal type and course independently and together", async () => {
+    render(
+      <App
+        recipeMetadataService={fakeRecipeMetadataService()}
+        authService={fakeAuthService().service}
+        recipeReader={{
+          list: async () => [
+            {
+              recipeId: 1,
+              userId: 42,
+              title: "Dinner Entree",
+              mealType: "Dinner",
+              course: "Entree",
+              createdAt: new Date("2026-01-01T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+            },
+            {
+              recipeId: 2,
+              userId: 42,
+              title: "Dinner Dessert",
+              mealType: "Dinner",
+              course: "Dessert",
+              createdAt: new Date("2026-01-02T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
+            },
+            {
+              recipeId: 3,
+              userId: 42,
+              title: "Breakfast Dessert",
+              mealType: "Breakfast",
+              course: "Dessert",
+              createdAt: new Date("2026-01-03T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-03T00:00:00.000Z"),
+            },
+          ],
+        }}
+        recipeService={fakeRecipeService()}
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "Dinner Entree" });
+    fireEvent.click(screen.getByRole("button", { name: "Dinner" }));
+    expect(screen.getByRole("heading", { name: "Dinner Dessert" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Breakfast Dessert" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dessert" }));
+    expect(screen.getByRole("heading", { name: "Dinner Dessert" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Dinner Entree" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "All meal types" }));
+    expect(screen.getByRole("heading", { name: "Breakfast Dessert" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Dinner Entree" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "All courses" }));
+    expect(screen.getByRole("heading", { name: "Dinner Entree" })).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dinner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Side" }));
+    expect(
+      screen.getByText("No recipes match the selected filters."),
+    ).toBeDefined();
+  });
+
   it("keeps the submitted recipe in the editor while the library refreshes", async () => {
     const recipe = savedRecipe(1, "Original soup");
     const refresh = Promise.withResolvers<Recipe[]>();

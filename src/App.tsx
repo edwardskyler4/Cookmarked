@@ -15,7 +15,7 @@ import "./App.css";
 import type { RecipeService } from "./services/recipeService";
 import type { AuthService } from "./services/authService";
 import type { AuthUser } from "./domain/models/AuthUser";
-import type { Recipe } from "./domain/models/Recipe";
+import type { Course, MealType, Recipe } from "./domain/models/Recipe";
 import type { RecipeReader } from "./domain/repositories/RecipeReader";
 import { listRecipes } from "./services/listRecipes";
 import type { ProfileService } from "./services/profileService";
@@ -30,7 +30,26 @@ import type { ShareTargetService } from "./services/shareTargetService";
 import { captureLink } from "./services/captureService";
 import type { SharedLink } from "./domain/models/SharedLink";
 
-const filters = ["All recipes", "Breakfast", "Dinner", "Dessert"];
+const mealTypeFilters: MealType[] = [
+  "Breakfast",
+  "Lunch",
+  "Dinner",
+  "Supper",
+  "Snack",
+];
+const courseFilters: Course[] = [
+  "Dessert",
+  "Entree",
+  "Side",
+  "Beverage",
+  "Appetizer",
+];
+const defaultRecipeImage = "/load-bearing-egg.webp";
+
+function normalizeSearchText(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 const pageLabels = {
   home: "Home / Library",
   planner: "Planner",
@@ -141,7 +160,11 @@ function SignedInApp({
   );
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [selectedFilter, setSelectedFilter] = useState("All recipes");
+  const [selectedMealType, setSelectedMealType] = useState<MealType | null>(
+    null,
+  );
+  const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
   const selectedRecipe =
     recipes.find((recipe) => recipe.recipeId === selectedRecipeId) ?? null;
   const [recipesLoading, setRecipesLoading] = useState(true);
@@ -187,16 +210,17 @@ function SignedInApp({
       document.removeEventListener("mousedown", handleOutsideClick);
     };
   }, [openRecipeMenuId]);
+  const normalizedSearchQuery = normalizeSearchText(searchQuery);
   const filteredRecipes = recipes.filter((recipe) => {
-    if (selectedFilter === "All recipes") {
-      return true;
-    }
+    const matchesFilter =
+      (selectedMealType === null || recipe.mealType === selectedMealType) &&
+      (selectedCourse === null || recipe.course === selectedCourse);
 
-    if (selectedFilter === "Dessert") {
-      return recipe.course === "Dessert";
-    }
+    if (!matchesFilter || !normalizedSearchQuery) return matchesFilter;
 
-    return recipe.mealType === selectedFilter;
+    return [recipe.title, recipe.note, recipe.description].some((value) =>
+      normalizeSearchText(value ?? "").includes(normalizedSearchQuery),
+    );
   });
 
   const reloadRecipes = useCallback(async () => {
@@ -387,25 +411,79 @@ function SignedInApp({
                 <label className="search-bar">
                   <SearchIcon />
                   <span className="sr-only">Search recipes</span>
-                  <input type="search" placeholder="Search recipes" />
+                  <input
+                    type="search"
+                    placeholder="Search recipes"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                  />
                 </label>
               </div>
-              <div className="filter-row" aria-label="Recipe filters">
-                {filters.map((filter) => (
-                  <button
-                    type="button"
-                    key={filter}
-                    className={
-                      selectedFilter === filter
-                        ? "filter-chip active"
-                        : "filter-chip"
-                    }
-                    onClick={() => setSelectedFilter(filter)}
-                    aria-pressed={selectedFilter === filter}
-                  >
-                    {filter}
-                  </button>
-                ))}
+              <div className="recipe-filter-groups" aria-label="Recipe filters">
+                <div className="recipe-filter-group" aria-label="Meal type filters">
+                  <span className="filter-group-label">Meal type</span>
+                  <div className="filter-row">
+                    <button
+                      type="button"
+                      className={
+                        selectedMealType === null
+                          ? "filter-chip active"
+                          : "filter-chip"
+                      }
+                      onClick={() => setSelectedMealType(null)}
+                      aria-pressed={selectedMealType === null}
+                    >
+                      All meal types
+                    </button>
+                    {mealTypeFilters.map((mealType) => (
+                      <button
+                        type="button"
+                        key={mealType}
+                        className={
+                          selectedMealType === mealType
+                            ? "filter-chip active"
+                            : "filter-chip"
+                        }
+                        onClick={() => setSelectedMealType(mealType)}
+                        aria-pressed={selectedMealType === mealType}
+                      >
+                        {mealType}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="recipe-filter-group" aria-label="Course filters">
+                  <span className="filter-group-label">Course</span>
+                  <div className="filter-row">
+                    <button
+                      type="button"
+                      className={
+                        selectedCourse === null
+                          ? "filter-chip active"
+                          : "filter-chip"
+                      }
+                      onClick={() => setSelectedCourse(null)}
+                      aria-pressed={selectedCourse === null}
+                    >
+                      All courses
+                    </button>
+                    {courseFilters.map((course) => (
+                      <button
+                        type="button"
+                        key={course}
+                        className={
+                          selectedCourse === course
+                            ? "filter-chip active"
+                            : "filter-chip"
+                        }
+                        onClick={() => setSelectedCourse(course)}
+                        aria-pressed={selectedCourse === course}
+                      >
+                        {course}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
               <div className="recipe-list" aria-label="Recipe list">
                 {deleteError && (
@@ -421,7 +499,14 @@ function SignedInApp({
                     <p>
                       {recipes.length === 0
                         ? "No recipes saved yet."
-                        : `No ${selectedFilter.toLowerCase()} recipes found.`}
+                        : normalizedSearchQuery &&
+                            (selectedMealType !== null || selectedCourse !== null)
+                          ? "No recipes match your search and selected filters."
+                          : normalizedSearchQuery
+                            ? "No recipes match your search."
+                            : selectedMealType !== null || selectedCourse !== null
+                              ? "No recipes match the selected filters."
+                              : "No recipes found."}
                     </p>
                   )}
                 {filteredRecipes.map((recipe, index) => (
@@ -440,7 +525,7 @@ function SignedInApp({
                           thumbnailUrl={recipe.thumbnailUrl}
                           sourceUrl={recipe.url}
                           recipeMetadataService={recipeMetadataService}
-                          fallback={index === 0 ? "/logo.jpg" : undefined}
+                          fallback={defaultRecipeImage}
                           alt=""
                         />
                       </div>

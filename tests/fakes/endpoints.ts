@@ -14,7 +14,9 @@ import {
 import { handleRecipe as save } from "../../supabase/functions/_shared/ui/recipeHandler";
 import { handleTempRecipe as temporary } from "../../supabase/functions/_shared/ui/tempRecipeHandler";
 import { handleAuth as credentials } from "../../supabase/functions/_shared/ui/authHandler";
+import { handlePasswordUpdate as updatePasswordHandler } from "../../supabase/functions/_shared/ui/passwordUpdateHandler";
 import { handleRecipeList as list } from "../../supabase/functions/_shared/ui/recipeListHandler";
+import type { PasswordUpdateGateway } from "../../supabase/functions/_shared/domain/PasswordUpdateGateway";
 export function handleRecipe(
   request: Request,
   repository: RecipeRepository & Partial<RecipeConversionRepository>,
@@ -58,6 +60,24 @@ export function handleAuth(
 ) {
   return credentialEndpoint(request, origins, (headers) =>
     credentials(request, gateway, headers),
+  );
+}
+export function handlePasswordUpdate(
+  request: Request,
+  gateway: PasswordUpdateGateway,
+  verify: Verify,
+  origins: string[],
+) {
+  return userEndpoint(
+    "password_update",
+    request,
+    origins,
+    async (token) => {
+      const userId = await verify(token);
+      return userId ? { userId, resource: gateway } : null;
+    },
+    (context, headers) =>
+      updatePasswordHandler(request, context.userId, context.resource, headers),
   );
 }
 export function handleRecipeList(

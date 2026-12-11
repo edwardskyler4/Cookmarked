@@ -25,10 +25,13 @@ export class SupabaseAuthRepository implements AuthRepository {
   }
 
   async updatePassword(password: string): Promise<void> {
-    const { error } = await this.client.auth.updateUser({ password });
-    if (error?.code === "weak_password")
-      throw new AuthenticationError("weak_password");
-    if (error) throw new AuthenticationError("unavailable");
+    const { error } = await this.client.functions.invoke("password_update", {
+      body: { password },
+    });
+    if (error) {
+      const { code } = await functionFailure(error);
+      throw new AuthenticationError(code);
+    }
   }
 
   private async authenticate(

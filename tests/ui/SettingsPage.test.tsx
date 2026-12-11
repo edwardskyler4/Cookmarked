@@ -100,7 +100,7 @@ describe("SettingsPage", () => {
 
     expect(
       await screen.findByText(
-        "Use at least 8 characters with an uppercase letter, a lowercase letter, a number, and one of !@#$%^&*.",
+        "At least 8 characters, including an uppercase letter, a lowercase letter, a number, and one of these special characters: !@#$%^&*.",
       ),
     ).toBeDefined();
     expect(onSavePassword).not.toHaveBeenCalled();
@@ -129,7 +129,7 @@ describe("SettingsPage", () => {
 
     expect(
       await screen.findByText(
-        "Use at least 8 characters with an uppercase letter, a lowercase letter, a number, and one of !@#$%^&*.",
+        "At least 8 characters, including an uppercase letter, a lowercase letter, a number, and one of these special characters: !@#$%^&*.",
       ),
     ).toBeDefined();
   });

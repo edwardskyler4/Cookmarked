@@ -3,7 +3,7 @@ const hasNumber = /[0-9]/;
 const hasSpecialCharacter = /[!@#$%^&*]/;
 
 export const passwordRequirements =
-  "Use at least 8 characters with an uppercase letter, a lowercase letter, a number, and one of !@#$%^&*.";
+  "At least 8 characters, including an uppercase letter, a lowercase letter, a number, and one of these special characters: !@#$%^&*.";
 
 export function validatePassword(password: string): string | null {
   if (password.length < 8) return passwordRequirements;
