@@ -7,7 +7,7 @@ import "./App.css";
 import type { RecipeService } from "./services/recipeService";
 import type { AuthService } from "./services/authService";
 import type { AuthUser } from "./domain/models/AuthUser";
-import type { Recipe } from "./domain/models/Recipe";
+import type { Course, MealType, Recipe } from "./domain/models/Recipe";
 import type { RecipeReader } from "./domain/repositories/RecipeReader";
 import { listRecipes } from "./services/listRecipes";
 import type { ProfileService } from "./services/profileService";
@@ -21,7 +21,20 @@ import type { ShareTargetService } from "./services/shareTargetService";
 import { captureLink } from "./services/captureService";
 import type { SharedLink } from "./domain/models/SharedLink";
 
-const filters = ["All recipes", "Breakfast", "Dinner", "Dessert"];
+const mealTypeFilters: MealType[] = [
+  "Breakfast",
+  "Lunch",
+  "Dinner",
+  "Supper",
+  "Snack",
+];
+const courseFilters: Course[] = [
+  "Dessert",
+  "Entree",
+  "Side",
+  "Beverage",
+  "Appetizer",
+];
 const defaultRecipeImage = "/load-bearing-egg.webp";
 
 function normalizeSearchText(value: string): string {
@@ -124,7 +137,10 @@ function SignedInApp({
   const [selectedRecipeId, setSelectedRecipeId] = useState<number | null>(null);
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [selectedFilter, setSelectedFilter] = useState("All recipes");
+  const [selectedMealType, setSelectedMealType] = useState<MealType | null>(
+    null,
+  );
+  const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const selectedRecipe =
     recipes.find((recipe) => recipe.recipeId === selectedRecipeId) ?? null;
@@ -169,10 +185,8 @@ function SignedInApp({
   const normalizedSearchQuery = normalizeSearchText(searchQuery);
   const filteredRecipes = recipes.filter((recipe) => {
     const matchesFilter =
-      selectedFilter === "All recipes" ||
-      (selectedFilter === "Dessert"
-        ? recipe.course === "Dessert"
-        : recipe.mealType === selectedFilter);
+      (selectedMealType === null || recipe.mealType === selectedMealType) &&
+      (selectedCourse === null || recipe.course === selectedCourse);
 
     if (!matchesFilter || !normalizedSearchQuery) return matchesFilter;
 
@@ -368,22 +382,71 @@ function SignedInApp({
                   />
                 </label>
               </div>
-              <div className="filter-row" aria-label="Recipe filters">
-                {filters.map((filter) => (
-                  <button
-                    type="button"
-                    key={filter}
-                    className={
-                      selectedFilter === filter
-                        ? "filter-chip active"
-                        : "filter-chip"
-                    }
-                    onClick={() => setSelectedFilter(filter)}
-                    aria-pressed={selectedFilter === filter}
-                  >
-                    {filter}
-                  </button>
-                ))}
+              <div className="recipe-filter-groups" aria-label="Recipe filters">
+                <div className="recipe-filter-group" aria-label="Meal type filters">
+                  <span className="filter-group-label">Meal type</span>
+                  <div className="filter-row">
+                    <button
+                      type="button"
+                      className={
+                        selectedMealType === null
+                          ? "filter-chip active"
+                          : "filter-chip"
+                      }
+                      onClick={() => setSelectedMealType(null)}
+                      aria-pressed={selectedMealType === null}
+                    >
+                      All meal types
+                    </button>
+                    {mealTypeFilters.map((mealType) => (
+                      <button
+                        type="button"
+                        key={mealType}
+                        className={
+                          selectedMealType === mealType
+                            ? "filter-chip active"
+                            : "filter-chip"
+                        }
+                        onClick={() => setSelectedMealType(mealType)}
+                        aria-pressed={selectedMealType === mealType}
+                      >
+                        {mealType}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="recipe-filter-group" aria-label="Course filters">
+                  <span className="filter-group-label">Course</span>
+                  <div className="filter-row">
+                    <button
+                      type="button"
+                      className={
+                        selectedCourse === null
+                          ? "filter-chip active"
+                          : "filter-chip"
+                      }
+                      onClick={() => setSelectedCourse(null)}
+                      aria-pressed={selectedCourse === null}
+                    >
+                      All courses
+                    </button>
+                    {courseFilters.map((course) => (
+                      <button
+                        type="button"
+                        key={course}
+                        className={
+                          selectedCourse === course
+                            ? "filter-chip active"
+                            : "filter-chip"
+                        }
+                        onClick={() => setSelectedCourse(course)}
+                        aria-pressed={selectedCourse === course}
+                      >
+                        {course}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
               <div className="recipe-list" aria-label="Recipe list">
                 {deleteError && (
@@ -399,9 +462,14 @@ function SignedInApp({
                     <p>
                       {recipes.length === 0
                         ? "No recipes saved yet."
-                        : normalizedSearchQuery
-                          ? "No recipes match your search."
-                          : `No ${selectedFilter.toLowerCase()} recipes found.`}
+                        : normalizedSearchQuery &&
+                            (selectedMealType !== null || selectedCourse !== null)
+                          ? "No recipes match your search and selected filters."
+                          : normalizedSearchQuery
+                            ? "No recipes match your search."
+                            : selectedMealType !== null || selectedCourse !== null
+                              ? "No recipes match the selected filters."
+                              : "No recipes found."}
                     </p>
                   )}
                 {filteredRecipes.map((recipe, index) => (

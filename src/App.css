@@ -207,7 +207,7 @@ h1 {
   display: flex;
   gap: 8px;
   overflow-x: auto;
-  padding: 16px 0 21px;
+  padding: 0;
   scrollbar-width: none;
 }
 .filter-row::-webkit-scrollbar {
@@ -226,6 +226,22 @@ h1 {
   border-color: var(--color-ink);
   background: var(--color-ink);
   color: var(--color-white);
+}
+.recipe-filter-groups {
+  display: grid;
+  gap: 12px;
+  padding: 16px 0 21px;
+}
+.recipe-filter-group {
+  display: grid;
+  gap: 6px;
+}
+.filter-group-label {
+  color: var(--color-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .recipe-list {

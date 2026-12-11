@@ -155,6 +155,69 @@ describe("Cookmarked home", () => {
     ).toBeNull();
   });
 
+  it("filters recipes by meal type and course independently and together", async () => {
+    render(
+      <App
+        recipeMetadataService={fakeRecipeMetadataService()}
+        authService={fakeAuthService().service}
+        recipeReader={{
+          list: async () => [
+            {
+              recipeId: 1,
+              userId: 42,
+              title: "Dinner Entree",
+              mealType: "Dinner",
+              course: "Entree",
+              createdAt: new Date("2026-01-01T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+            },
+            {
+              recipeId: 2,
+              userId: 42,
+              title: "Dinner Dessert",
+              mealType: "Dinner",
+              course: "Dessert",
+              createdAt: new Date("2026-01-02T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
+            },
+            {
+              recipeId: 3,
+              userId: 42,
+              title: "Breakfast Dessert",
+              mealType: "Breakfast",
+              course: "Dessert",
+              createdAt: new Date("2026-01-03T00:00:00.000Z"),
+              updatedAt: new Date("2026-01-03T00:00:00.000Z"),
+            },
+          ],
+        }}
+        recipeService={fakeRecipeService()}
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "Dinner Entree" });
+    fireEvent.click(screen.getByRole("button", { name: "Dinner" }));
+    expect(screen.getByRole("heading", { name: "Dinner Dessert" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Breakfast Dessert" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dessert" }));
+    expect(screen.getByRole("heading", { name: "Dinner Dessert" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Dinner Entree" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "All meal types" }));
+    expect(screen.getByRole("heading", { name: "Breakfast Dessert" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Dinner Entree" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "All courses" }));
+    expect(screen.getByRole("heading", { name: "Dinner Entree" })).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dinner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Side" }));
+    expect(
+      screen.getByText("No recipes match the selected filters."),
+    ).toBeDefined();
+  });
+
   it("updates the editor source when switching inbox items", async () => {
     const repo: TempRecipeRepository = {
       list: vi.fn().mockResolvedValue([
