@@ -19,6 +19,8 @@ import type { RecipeReader } from "../../src/domain/repositories/RecipeReader";
 import type { TempRecipeRepository } from "../../src/domain/repositories/TempRecipeRepository";
 
 import { fakeAuthService } from "../fakes/authService";
+import { createThumbnailPreviewCache } from "../../src/data/thumbnailPreviewCache";
+import { createRecipeMetadataService } from "../../src/services/recipeMetadataService";
 
 afterEach(cleanup);
 
@@ -691,6 +693,55 @@ describe("Cookmarked home", () => {
     const image = heading.closest("article")?.querySelector("img");
 
     expect(image?.getAttribute("src")).toBe(thumbnailUrl);
+  });
+
+  it("reuses a refreshed thumbnail across library, details and editor views", async () => {
+    const url = "https://www.instagram.com/reel/Pasta/";
+    const thumbnailUrl = "https://scontent.cdninstagram.com/expired.jpg";
+    const fresh = "https://scontent.cdninstagram.com/fresh.jpg";
+    const recipe = { ...savedRecipe(7, "Tomato pasta"), url, thumbnailUrl };
+    const getMetadata = vi
+      .fn()
+      .mockResolvedValue({ sourceUrl: url, thumbnailUrl: fresh });
+    render(
+      <App
+        authService={fakeAuthService().service}
+        recipeService={{ ...fakeRecipeService(), update: vi.fn() }}
+        recipeMetadataService={() =>
+          createRecipeMetadataService(
+            { getMetadata },
+            createThumbnailPreviewCache(),
+          )
+        }
+        recipeReader={{ list: async () => [recipe] }}
+      />,
+    );
+    const heading = await screen.findByRole("heading", { name: recipe.title });
+    const card = heading.closest("article")!;
+    fireEvent.error(card.querySelector("img")!);
+    await waitFor(() => expect(card.querySelector("img")?.src).toBe(fresh));
+
+    fireEvent.click(heading);
+    expect(
+      screen.getByRole("img", { name: "Recipe thumbnail" }).getAttribute("src"),
+    ).toBe(fresh);
+    fireEvent.click(screen.getByRole("button", { name: "Edit recipe" }));
+    expect(
+      screen.getByRole("img", { name: "Recipe thumbnail" }).getAttribute("src"),
+    ).toBe(fresh);
+    const replacement = "https://example.com/edited.jpg";
+    fireEvent.change(screen.getByLabelText("Thumbnail URL"), {
+      target: { value: replacement },
+    });
+    expect(
+      screen.getByRole("img", { name: "Recipe thumbnail" }).getAttribute("src"),
+    ).toBe(replacement);
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    const returnedCard = (
+      await screen.findByRole("heading", { name: recipe.title })
+    ).closest("article")!;
+    expect(returnedCard.querySelector("img")?.src).toBe(fresh);
+    expect(getMetadata).toHaveBeenCalledOnce();
   });
 
   it("shows the recipe library on startup", async () => {

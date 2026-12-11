@@ -17,17 +17,26 @@ function frameSource(embed: SocialEmbed): string {
   return frame.href;
 }
 
+const previewActions = {
+  shown: "Hide preview",
+  hidden: "Show preview",
+  unavailable: "Retry preview",
+};
+
 function PostFrame({ embed, src }: { embed: SocialEmbed; src: string }) {
-  const [hidden, setHidden] = useState(false);
+  const [visibility, setVisibility] =
+    useState<keyof typeof previewActions>("shown");
   const [loading, setLoading] = useState(true);
-  const [unavailable, setUnavailable] = useState(false);
   const [postReady, setPostReady] = useState(false);
   const waitingForInstagram = embed.platform === "Instagram" && !postReady;
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
-    if (embed.platform !== "Instagram" || hidden) return;
+    if (embed.platform !== "Instagram" || visibility !== "shown") return;
 
-    const timeout = window.setTimeout(() => setUnavailable(true), 8_000);
+    const timeout = window.setTimeout(
+      () => setVisibility("unavailable"),
+      8_000,
+    );
     function postMounted(event: MessageEvent) {
       if (
         event.origin !== "https://www.instagram.com" ||
@@ -51,26 +60,26 @@ function PostFrame({ embed, src }: { embed: SocialEmbed; src: string }) {
       window.clearTimeout(timeout);
       window.removeEventListener("message", postMounted);
     };
-  }, [embed.platform, hidden]);
+  }, [embed.platform, visibility]);
 
   return (
     <>
-      {!unavailable && (
-        <button
-          type="button"
-          className="filter-chip"
-          aria-expanded={!hidden}
-          onClick={() => {
-            setHidden(!hidden);
-            setLoading(true);
-            setPostReady(false);
-          }}
-        >
-          {hidden ? "Show preview" : "Hide preview"}
-        </button>
+      <button
+        type="button"
+        className="filter-chip"
+        aria-expanded={visibility === "shown"}
+        onClick={() => {
+          setVisibility(visibility === "shown" ? "hidden" : "shown");
+          setLoading(true);
+          setPostReady(false);
+        }}
+      >
+        {previewActions[visibility]}
+      </button>
+      {visibility === "unavailable" && (
+        <p role="status">In-app preview unavailable.</p>
       )}
-      {unavailable && <p role="status">In-app preview unavailable.</p>}
-      {!hidden && !unavailable && (
+      {visibility === "shown" && (
         <>
           {loading && <p role="status">Loading post…</p>}
           <iframe
@@ -155,7 +164,7 @@ export default function SocialPostEmbed({
   }
   const reference = matchingSocialEmbed(embed, sourceUrl);
   const src = reference && frameSource(reference);
-  const facebookShare = isFacebookShareUrl(normalizedUrl);
+  const facebookShare = reference && isFacebookShareUrl(reference.postUrl);
   return (
     <div className="social-post-preview">
       <a href={sourceUrl} target="_blank" rel="noopener noreferrer">

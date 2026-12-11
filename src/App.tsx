@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -98,7 +99,7 @@ function SignedInApp({
   onSaveDarkMode,
   profileService,
   recipeService,
-  recipeMetadataService,
+  recipeMetadataService: metadataService,
   recipeReader,
   plannerDays,
   setPlannerDays,
@@ -108,7 +109,7 @@ function SignedInApp({
   onShareHandled,
 }: {
   recipeService: RecipeService;
-  recipeMetadataService: RecipeMetadataService;
+  recipeMetadataService: RecipeMetadataService | (() => RecipeMetadataService);
   profileService?: ProfileService;
   user: AuthUser;
   onLogout: () => void;
@@ -124,6 +125,13 @@ function SignedInApp({
   pendingShare?: SharedLink | null;
   onShareHandled?: () => void;
 }) {
+  const recipeMetadataService = useMemo(
+    () =>
+      typeof metadataService === "function"
+        ? metadataService()
+        : metadataService,
+    [metadataService],
+  );
   const [page, setPage] = useState<Page>(
     pendingShare && tempRecipeRepository?.capture ? "add" : "home",
   );
@@ -715,7 +723,7 @@ export default function App({
   authService: AuthService;
   profileService?: ProfileService;
   recipeService: RecipeService;
-  recipeMetadataService: RecipeMetadataService;
+  recipeMetadataService: RecipeMetadataService | (() => RecipeMetadataService);
   recipeReader?: RecipeReader;
   tempRecipeRepository?: TempRecipeRepository;
   onImportUrl?: (url: string) => void | Promise<void>;

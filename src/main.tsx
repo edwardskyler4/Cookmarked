@@ -12,6 +12,7 @@ import { createProfileService } from "./services/profileService";
 import { SupabaseTempRecipeRepository } from "./data/repositories/SupabaseTempRecipeRepository";
 import { SupabaseRecipeMetadataRepository } from "./data/repositories/SupabaseRecipeMetadataRepository";
 import { createRecipeMetadataService } from "./services/recipeMetadataService";
+import { createThumbnailPreviewCache } from "./data/thumbnailPreviewCache";
 import {
   loadPendingSharedLink,
   clearPendingSharedLink,
@@ -21,9 +22,12 @@ import { createShareTargetService } from "./services/shareTargetService";
 const recipeService = createRecipeService(
   new SupabaseRecipeApiRepository(supabase),
 );
-const recipeMetadataService = createRecipeMetadataService(
-  new SupabaseRecipeMetadataRepository(supabase),
-);
+const metadataRepository = new SupabaseRecipeMetadataRepository(supabase);
+const createSessionMetadataService = () =>
+  createRecipeMetadataService(
+    metadataRepository,
+    createThumbnailPreviewCache(),
+  );
 const authService = createAuthService(new SupabaseAuthRepository(supabase));
 const profileService = createProfileService(
   new SupabaseProfileRepository(supabase),
@@ -38,7 +42,7 @@ createRoot(document.getElementById("root")!).render(
     <App
       authService={authService}
       recipeService={recipeService}
-      recipeMetadataService={recipeMetadataService}
+      recipeMetadataService={createSessionMetadataService}
       recipeReader={new SupabaseRecipeRepository(supabase)}
       profileService={profileService}
       tempRecipeRepository={new SupabaseTempRecipeRepository(supabase)}
