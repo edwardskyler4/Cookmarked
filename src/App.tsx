@@ -525,7 +525,7 @@ function SignedInApp({
                           thumbnailUrl={recipe.thumbnailUrl}
                           sourceUrl={recipe.url}
                           recipeMetadataService={recipeMetadataService}
-                          fallback={index === 0 ? "/logo.jpg" : undefined}
+                          fallback={defaultRecipeImage}
                           alt=""
                         />
                       </div>
