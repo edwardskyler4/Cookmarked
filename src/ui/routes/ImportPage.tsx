@@ -6,6 +6,7 @@ import type { RecipeMetadataService } from "../../services/recipeMetadataService
 import type { Recipe } from "../../domain/models/Recipe";
 import type { UnfinishedRecipeDraft } from "../../domain/repositories/RecipeApiRepository";
 import SocialPostEmbed from "../components/SocialPostEmbed";
+import RecipeThumbnail from "../components/RecipeThumbnail";
 
 const urlMessage =
   "Source URL must include a valid domain (such as example.com) or be empty.";
@@ -161,8 +162,12 @@ function RecipeEditor({
   const savedMessage = useRef<HTMLDivElement>(null);
   const metadataRequestId = useRef(0);
   const [editedSource, setEditedSource] = useState<string | null>(null);
+  const [editedThumbnail, setEditedThumbnail] = useState<string | null>(null);
   const initial = tempRecipe?.draft ?? recipe;
   const sourceUrl = initial?.url ?? tempRecipe?.url ?? "";
+  const initialThumbnail =
+    initial?.thumbnailUrl ?? tempRecipe?.thumbnailUrl ?? "";
+  const thumbnail = (editedThumbnail ?? initialThumbnail).trim();
   const sourceChanged =
     editedSource !== null &&
     normalizeSourceUrl(editedSource.trim()) !== normalizeSourceUrl(sourceUrl);
@@ -410,6 +415,9 @@ function RecipeEditor({
       <h3 id="recipe-heading">{recipe ? "Edit Recipe" : "New Recipe"}</h3>
       <SocialPostEmbed
         sourceUrl={sourceUrl}
+        recipeMetadataService={
+          sourceChanged ? undefined : recipeMetadataService
+        }
         embed={
           sourceChanged ? undefined : (initial?.embed ?? tempRecipe?.embed)
         }
@@ -454,13 +462,6 @@ function RecipeEditor({
               <pre>{tempRecipe.sharedText}</pre>
             </div>
           )}
-          {tempRecipe.thumbnailUrl && (
-            <img
-              src={tempRecipe.thumbnailUrl}
-              alt=""
-              className="imported-recipe-thumbnail"
-            />
-          )}
         </aside>
       )}
       <form
@@ -481,6 +482,7 @@ function RecipeEditor({
           setChecked(false);
           setSaveState({ draftVersion });
           setEditedSource(null);
+          setEditedThumbnail(null);
           setMetadata(null);
           setMetadataError(null);
         }}
@@ -570,12 +572,11 @@ function RecipeEditor({
           <input
             type="url"
             name="thumbnailUrl"
-            defaultValue={
-              initial?.thumbnailUrl ?? tempRecipe?.thumbnailUrl ?? ""
-            }
+            defaultValue={initialThumbnail}
             placeholder="https://example.com/image.jpg"
             onChange={(event) => {
               const value = event.currentTarget.value;
+              setEditedThumbnail(value);
 
               setErrors((previous) => {
                 const next = { ...previous };
@@ -594,6 +595,17 @@ function RecipeEditor({
           />
           {fieldError("thumbnailUrl")}
         </label>
+        {thumbnail && isValidThumbnailUrl(thumbnail) && (
+          <RecipeThumbnail
+            thumbnailUrl={thumbnail}
+            sourceUrl={
+              editedThumbnail === null && !sourceChanged ? sourceUrl : undefined
+            }
+            recipeMetadataService={recipeMetadataService}
+            className="recipe-thumbnail-preview"
+            alt="Recipe thumbnail"
+          />
+        )}
         <div className="editor-field-row">
           <label className="editor-field" style={fieldStyle}>
             <span>Meal Type</span>

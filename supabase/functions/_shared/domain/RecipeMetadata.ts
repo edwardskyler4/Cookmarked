@@ -6,6 +6,7 @@ export interface RecipeMetadata {
   thumbnailUrl: string | null;
   platform: RecipePlatform;
   sourceUrl: string;
+  resolvedPostUrl?: string;
 }
 
 export class RecipeMetadataError extends Error {

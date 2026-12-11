@@ -48,7 +48,10 @@ async function readBody(
   signal: AbortSignal,
 ): Promise<string | null> {
   const length = Number(response.headers.get("content-length"));
-  if (Number.isFinite(length) && length > MAX_RESPONSE_BYTES) return null;
+  if (Number.isFinite(length) && length > MAX_RESPONSE_BYTES) {
+    void response.body?.cancel().catch(() => {});
+    return null;
+  }
   if (!response.body) return null;
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -151,7 +154,13 @@ export function createHttpMetadataProvider(
           )
             return null;
           const body = await readBody(response, controller.signal);
-          return body === null ? null : extract(body, current);
+          const redirectMetadata =
+            current !== canonicalUrl ? { resolvedUrl: current } : null;
+          if (body === null) return redirectMetadata;
+          return {
+            ...extract(body, current),
+            ...redirectMetadata,
+          };
         } catch {
           return null;
         } finally {

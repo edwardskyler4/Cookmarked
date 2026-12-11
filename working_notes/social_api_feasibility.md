@@ -24,6 +24,12 @@ Post-data API research checked November 30, 2026. These are documentation findin
 - [Pinterest's Pin widget](https://developers.pinterest.com/docs/web-features/widgets/) is another display option to investigate when sample Pins are available; it has not been tested here. The Pinterest post-data API integration remains on hold.
 - No official way to download and retain the original video or all images for arbitrary unrelated public posts has been verified. Check platform permissions and terms before persisting media; do not assume a thumbnail URL grants rights to copy an original.
 
+### Facebook playback verification on December 10, 2026
+
+Cookmarked requested standard oEmbed markup with `omitscript=true` for the two public Facebook share links and the first Facebook photo in the sample page. Discovery succeeded for all three. Requesting iframe markup from oEmbed with `useiframe=true` returned HTTP 500 again for the first Reel. Meta documents both options. [Sample posts and recorded responses](reel_embed_test.html) · [Meta oEmbed parameters](https://developers.facebook.com/docs/graph-api/reference/oembed-video/)
+
+In a fresh desktop Chrome session, Cookmarked passed each resolved Reel URL to `/plugins/video.php`. Both muted videos advanced during playback at 720 × 1280. The photo rendered as a visible 526 × 522 image through `/plugins/post.php`. The browser check used public posts and Cookmarked’s preview component.
+
 ## Approved local provenance schema
 
 The forward migration `202611200006_capture_provenance.sql` adds nullable constrained fields to `temp_recipe`:

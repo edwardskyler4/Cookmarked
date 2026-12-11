@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -23,6 +24,7 @@ import type { TempRecipeRepository } from "./domain/repositories/TempRecipeRepos
 import { convertTempRecipe } from "./services/convertTempRecipe";
 import type { RecipeMetadataService } from "./services/recipeMetadataService";
 import RecipeDetailsPage from "./ui/routes/RecipeDetailsPage";
+import RecipeThumbnail from "./ui/components/RecipeThumbnail";
 
 import type { ShareTargetService } from "./services/shareTargetService";
 import { captureLink } from "./services/captureService";
@@ -97,7 +99,7 @@ function SignedInApp({
   onSaveDarkMode,
   profileService,
   recipeService,
-  recipeMetadataService,
+  recipeMetadataService: metadataService,
   recipeReader,
   plannerDays,
   setPlannerDays,
@@ -107,7 +109,7 @@ function SignedInApp({
   onShareHandled,
 }: {
   recipeService: RecipeService;
-  recipeMetadataService: RecipeMetadataService;
+  recipeMetadataService: RecipeMetadataService | (() => RecipeMetadataService);
   profileService?: ProfileService;
   user: AuthUser;
   onLogout: () => void;
@@ -123,6 +125,13 @@ function SignedInApp({
   pendingShare?: SharedLink | null;
   onShareHandled?: () => void;
 }) {
+  const recipeMetadataService = useMemo(
+    () =>
+      typeof metadataService === "function"
+        ? metadataService()
+        : metadataService,
+    [metadataService],
+  );
   const [page, setPage] = useState<Page>(
     pendingShare && tempRecipeRepository?.capture ? "add" : "home",
   );
@@ -427,7 +436,13 @@ function SignedInApp({
                         className="recipe-image-placeholder"
                         aria-hidden="true"
                       >
-                        {index === 0 && <img src="/logo.jpg" alt="" />}
+                        <RecipeThumbnail
+                          thumbnailUrl={recipe.thumbnailUrl}
+                          sourceUrl={recipe.url}
+                          recipeMetadataService={recipeMetadataService}
+                          fallback={index === 0 ? "/logo.jpg" : undefined}
+                          alt=""
+                        />
                       </div>
                       <div className="recipe-card-content">
                         <p className="recipe-kicker">
@@ -501,6 +516,7 @@ function SignedInApp({
             ) : (
               <RecipeDetailsPage
                 recipe={selectedRecipe}
+                recipeMetadataService={recipeMetadataService}
                 onBack={() => setSelectedRecipeId(null)}
                 onEdit={
                   updateRecipe
@@ -707,7 +723,7 @@ export default function App({
   authService: AuthService;
   profileService?: ProfileService;
   recipeService: RecipeService;
-  recipeMetadataService: RecipeMetadataService;
+  recipeMetadataService: RecipeMetadataService | (() => RecipeMetadataService);
   recipeReader?: RecipeReader;
   tempRecipeRepository?: TempRecipeRepository;
   onImportUrl?: (url: string) => void | Promise<void>;

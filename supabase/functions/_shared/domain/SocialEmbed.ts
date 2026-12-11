@@ -90,6 +90,13 @@ export function socialPostTarget(input: string): SocialPostTarget | null {
   return null;
 }
 
+export function isFacebookShareUrl(url: string): boolean {
+  const target = socialPostTarget(url);
+  if (target?.reference.platform !== "Facebook") return false;
+  const post = new URL(target.reference.postUrl);
+  return post.hostname === "fb.watch" || post.pathname.startsWith("/share/");
+}
+
 export function matchingSocialEmbed(
   value: unknown,
   sourceUrl: string,

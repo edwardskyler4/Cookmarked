@@ -5,6 +5,63 @@ import { describe, expect, it, vi } from "vitest";
 import { createMetadataRequestHandler } from "../../supabase/functions/recipe_metadata/index.ts";
 
 describe("recipe_metadata Edge Function entry point", () => {
+  it.each([
+    [
+      "https://www.facebook.com/reel/123/?tracking=1",
+      "https://www.facebook.com/reel/123/",
+    ],
+    ["https://www.instagram.com/reel/ABC/", undefined],
+    ["https://www.facebook.com/share/r/Other/", undefined],
+  ])(
+    "returns fresh metadata for a share that resolves to %s",
+    async (resolvedUrl, resolvedPostUrl) => {
+      const url = "https://www.facebook.com/share/r/ABC/";
+      const thumbnailUrl = "https://cdn.example.com/fresh.jpg";
+      const provider = {
+        fetch: vi.fn().mockResolvedValue({ resolvedUrl, thumbnailUrl }),
+      };
+      const authenticate = vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () =>
+          Response.json({ id: "auth-user-id", email: "user@example.com" }),
+        );
+      const handler = createMetadataRequestHandler(
+        {
+          supabaseUrl: "https://example.supabase.co",
+          supabaseAnonKey: "public-key",
+          origins: [],
+          createClient: (url, key, options) =>
+            createClient(url, key, {
+              ...options,
+              global: { ...options?.global, fetch: authenticate },
+            }),
+        },
+        provider,
+      );
+
+      const response = await handler(
+        new Request("https://example.test/recipe_metadata", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer access-token",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ url }),
+        }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        title: null,
+        description: null,
+        thumbnailUrl,
+        platform: "Facebook",
+        sourceUrl: url,
+        ...(resolvedPostUrl ? { resolvedPostUrl } : {}),
+      });
+    },
+  );
+
   it("answers browser preflight without requiring authentication", async () => {
     const handler = createMetadataRequestHandler({
       supabaseUrl: "https://example.supabase.co",

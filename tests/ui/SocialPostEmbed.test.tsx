@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import SocialPostEmbed from "../../src/ui/components/SocialPostEmbed";
 
 afterEach(cleanup);
@@ -12,6 +18,128 @@ const first = {
 };
 
 describe("social post preview", () => {
+  it("renders a verified Facebook photo with the post plugin", () => {
+    const url = "https://www.facebook.com/photo?fbid=123";
+    render(
+      <SocialPostEmbed
+        sourceUrl={url}
+        embed={{ platform: "Facebook", postUrl: url }}
+      />,
+    );
+
+    const src = new URL(
+      screen.getByTitle("Facebook post").getAttribute("src")!,
+    );
+    expect(src.origin + src.pathname).toBe(
+      "https://www.facebook.com/plugins/post.php",
+    );
+    expect(src.searchParams.get("href")).toBe(url);
+  });
+
+  it.each([
+    null,
+    { platform: "Facebook", postUrl: "https://www.facebook.com/reel/456/" },
+  ] as const)(
+    "keeps a Facebook share link without a matching stored embed link-only (%j)",
+    async (embed) => {
+      const url = "https://www.facebook.com/share/r/ABC/";
+      const getMetadata = vi.fn().mockResolvedValue({
+        sourceUrl: url,
+        resolvedPostUrl: "https://www.facebook.com/reel/123/",
+      });
+
+      await act(async () => {
+        render(
+          <SocialPostEmbed
+            sourceUrl={url}
+            embed={embed}
+            recipeMetadataService={{ getMetadata }}
+          />,
+        );
+      });
+
+      expect(screen.queryByTitle("Facebook post")).toBeNull();
+      expect(screen.getByRole("link").getAttribute("href")).toBe(url);
+      expect(getMetadata).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the Instagram frame out of view until the post mounts", () => {
+    render(<SocialPostEmbed sourceUrl={sourceUrl} embed={first} />);
+
+    const frame = screen.getByTitle("Instagram post");
+
+    expect(frame.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("stops showing a blocked Instagram frame after the preview times out", () => {
+    vi.useFakeTimers();
+    try {
+      render(<SocialPostEmbed sourceUrl={sourceUrl} embed={first} />);
+      fireEvent.load(screen.getByTitle("Instagram post"));
+
+      act(() => vi.advanceTimersByTime(8_000));
+
+      expect(screen.queryByTitle("Instagram post")).toBeNull();
+      expect(screen.getByText("In-app preview unavailable.")).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("can retry a timed-out Instagram preview in place", () => {
+    vi.useFakeTimers();
+    try {
+      render(<SocialPostEmbed sourceUrl={sourceUrl} embed={first} />);
+      const originalFrame = screen.getByTitle("Instagram post");
+      act(() => vi.advanceTimersByTime(8_000));
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry preview" }));
+      const retry = screen.getByTitle("Instagram post") as HTMLIFrameElement;
+      expect(retry).not.toBe(originalFrame);
+      expect(screen.getByRole("status").textContent).toBe("Loading post…");
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            origin: "https://www.instagram.com",
+            source: retry.contentWindow,
+            data: JSON.stringify({ type: "MOUNTED" }),
+          }),
+        );
+        vi.advanceTimersByTime(8_000);
+      });
+      expect(
+        screen.getByTitle("Instagram post").hasAttribute("aria-hidden"),
+      ).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps an Instagram frame after it reports that the post mounted", () => {
+    vi.useFakeTimers();
+    try {
+      render(<SocialPostEmbed sourceUrl={sourceUrl} embed={first} />);
+      const frame = screen.getByTitle("Instagram post") as HTMLIFrameElement;
+
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            origin: "https://www.instagram.com",
+            source: frame.contentWindow,
+            data: JSON.stringify({ type: "MOUNTED", details: {} }),
+          }),
+        );
+        vi.advanceTimersByTime(8_000);
+      });
+
+      expect(screen.getByTitle("Instagram post")).toBe(frame);
+      expect(frame.hasAttribute("aria-hidden")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the original link available during frame loading", () => {
     render(<SocialPostEmbed sourceUrl={sourceUrl} embed={first} />);
 

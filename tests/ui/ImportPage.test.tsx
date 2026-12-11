@@ -173,6 +173,29 @@ describe("ImportPage fields", () => {
     ).toBeDefined();
   });
 
+  it("updates the thumbnail preview as the imported recipe is edited", () => {
+    const { container } = render(
+      <ImportPage
+        recipeMetadataService={fakeRecipeMetadataService()}
+        recipeService={fakeRecipeService()}
+        tempRecipe={{
+          recipeId: 3,
+          title: "Tomato soup",
+          thumbnailUrl: "https://example.com/imported.jpg",
+        }}
+      />,
+    );
+    const replacement = "https://example.com/replacement.jpg";
+
+    fireEvent.change(screen.getByLabelText("Thumbnail URL"), {
+      target: { value: replacement },
+    });
+
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      replacement,
+    );
+  });
+
   it("shows imported text as reference material without submitting it as a recipe field", () => {
     const imported: TempRecipe = {
       recipeId: 3,
