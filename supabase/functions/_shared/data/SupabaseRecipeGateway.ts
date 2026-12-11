@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Recipe, RecipeInput, RecipeReader } from "../domain/Recipe.ts";
+import { matchingSocialEmbed } from "../domain/SocialEmbed.ts";
 
 type ProfileRow = {
   user_id: number;
@@ -10,6 +11,8 @@ type RecipeRow = {
   user_id: number;
   title: string;
   description: string | null;
+  note?: string | null;
+  embed?: unknown;
   ingredients: string | null;
   instructions: string | null;
   prep_time: string | null;
@@ -32,6 +35,10 @@ function toRecipe(row: RecipeRow): Recipe {
     userId: row.user_id,
     title: row.title,
     description: row.description ?? undefined,
+    ...(row.note ? { note: row.note } : {}),
+    ...(row.embed
+      ? { embed: matchingSocialEmbed(row.embed, row.url ?? "") }
+      : {}),
     ingredients: row.ingredients ?? undefined,
     instructions: row.instructions ?? undefined,
     prepTime: row.prep_time ?? undefined,
@@ -71,7 +78,7 @@ export class SupabaseRecipeGateway implements RecipeReader {
     const { data, error } = await this.client
       .from("recipe")
       .select(
-        "recipe_id,user_id,title,description,ingredients,instructions,prep_time,cook_time,servings,meal_type,course,created_at,updated_at,shared_from_platform,url,media_type,thumbnail_url,nutrition_info",
+        "recipe_id,user_id,title,description,note,ingredients,instructions,prep_time,cook_time,servings,meal_type,course,created_at,updated_at,shared_from_platform,url,media_type,thumbnail_url,nutrition_info,embed",
       )
       .eq("user_id", profile.user_id)
       .order("created_at", { ascending: false })

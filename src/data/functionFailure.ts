@@ -15,6 +15,7 @@ const errorStatuses: Record<string, number> = {
   forbidden: 403,
   profile_not_found: 403,
   temp_recipe_not_found: 404,
+  recipe_not_found: 404,
   method_not_allowed: 405,
   username_taken: 409,
   rate_limited: 429,

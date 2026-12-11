@@ -3,6 +3,10 @@ import type { RecipeService } from "../../services/recipeService";
 import { RecipeSaveError } from "../../domain/repositories/RecipeApiRepository";
 import type { TempRecipe } from "../../domain/models/TempRecipe";
 import type { RecipeMetadataService } from "../../services/recipeMetadataService";
+import type { Recipe } from "../../domain/models/Recipe";
+import type { UnfinishedRecipeDraft } from "../../domain/repositories/RecipeApiRepository";
+import SocialPostEmbed from "../components/SocialPostEmbed";
+import RecipeThumbnail from "../components/RecipeThumbnail";
 
 const urlMessage =
   "Source URL must include a valid domain (such as example.com) or be empty.";
@@ -46,20 +50,98 @@ function isValidThumbnailUrl(value: string): boolean {
   }
 }
 
-export default function ImportPage({
-  recipeService,
-  recipeMetadataService,
-  tempRecipe,
-  saveRecipe,
-  onSaved,
-}: {
+type ImportPageProps = {
   recipeService: RecipeService;
   recipeMetadataService: RecipeMetadataService;
   tempRecipe?: TempRecipe;
+  recipe?: Recipe;
   saveRecipe?: RecipeService["create"];
+  saveDraft?: (
+    draft: UnfinishedRecipeDraft,
+  ) => Promise<"saved" | "refresh_failed">;
   onSaved?: () => void | Promise<void>;
+  onCancel?: () => void;
+};
+
+type EditorSaveState = {
+  pending?: boolean;
+  saved?: string;
+  error?: string;
+  fieldErrors?: Record<string, string>;
+  draftVersion: number;
+};
+
+export default function ImportPage(props: ImportPageProps) {
+  const { recipe, tempRecipe, saveRecipe } = props;
+  const editor = recipe
+    ? `recipe-${recipe.recipeId}`
+    : `inbox-${tempRecipe?.recipeId ?? "new"}`;
+  const [saveStates, setSaveStates] = useState<Record<string, EditorSaveState>>(
+    {},
+  );
+  const submitting = useRef(new Set<string>());
+  const saveState = saveStates[editor] ?? { draftVersion: 0 };
+  const { draftVersion } = saveState;
+  return (
+    <RecipeEditor
+      key={`${editor}-${draftVersion}`}
+      {...props}
+      saveState={saveState}
+      setSaveState={(state) =>
+        setSaveStates((current) => ({ ...current, [editor]: state }))
+      }
+      showSaveSuccess={(unfinished, message) =>
+        setSaveStates((current) => ({
+          ...current,
+          [editor]: {
+            draftVersion: unfinished ? draftVersion + 1 : draftVersion,
+            saved: message,
+          },
+          ...(!unfinished &&
+          tempRecipe &&
+          saveRecipe &&
+          !current["inbox-new"]?.pending
+            ? {
+                "inbox-new": {
+                  draftVersion: 0,
+                  saved: "Recipe saved",
+                },
+              }
+            : {}),
+        }))
+      }
+      beginSave={() => {
+        if (submitting.current.has(editor)) return false;
+        submitting.current.add(editor);
+        return true;
+      }}
+      endSave={() => submitting.current.delete(editor)}
+    />
+  );
+}
+
+function RecipeEditor({
+  recipeService,
+  recipeMetadataService,
+  tempRecipe,
+  recipe,
+  saveRecipe,
+  saveDraft,
+  onSaved,
+  onCancel,
+  saveState,
+  setSaveState,
+  showSaveSuccess,
+  beginSave,
+  endSave,
+}: ImportPageProps & {
+  saveState: EditorSaveState;
+  setSaveState: (state: EditorSaveState) => void;
+  showSaveSuccess: (unfinished: boolean, message: string) => void;
+  beginSave: () => boolean;
+  endSave: () => void;
 }) {
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [clientErrors, setErrors] = useState<Record<string, string>>({});
   const [checked, setChecked] = useState(false);
 
   const [metadata, setMetadata] = useState<{
@@ -69,12 +151,26 @@ export default function ImportPage({
   const [metadataLoading, setMetadataLoading] = useState(false);
   const [metadataError, setMetadataError] = useState<string | null>(null);
 
-  const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const submitting = useRef(false);
+  const {
+    pending,
+    saved,
+    error: saveError,
+    fieldErrors,
+    draftVersion,
+  } = saveState;
+  const errors = { ...clientErrors, ...fieldErrors };
   const savedMessage = useRef<HTMLDivElement>(null);
   const metadataRequestId = useRef(0);
+  const [editedSource, setEditedSource] = useState<string | null>(null);
+  const [editedThumbnail, setEditedThumbnail] = useState<string | null>(null);
+  const initial = tempRecipe?.draft ?? recipe;
+  const sourceUrl = initial?.url ?? tempRecipe?.url ?? "";
+  const initialThumbnail =
+    initial?.thumbnailUrl ?? tempRecipe?.thumbnailUrl ?? "";
+  const thumbnail = (editedThumbnail ?? initialThumbnail).trim();
+  const sourceChanged =
+    editedSource !== null &&
+    normalizeSourceUrl(editedSource.trim()) !== normalizeSourceUrl(sourceUrl);
 
   useEffect(() => {
     // Focusing also brings the confirmation into view after saving at the bottom.
@@ -82,7 +178,7 @@ export default function ImportPage({
   }, [saved]);
 
   // Immediate input feedback; the Edge Function independently enforces the rules.
-  function validate(form: HTMLFormElement) {
+  function validate(form: HTMLFormElement, unfinished: boolean) {
     const nextErrors: Record<string, string> = {};
     const fields = Array.from(form.elements).filter(
       (element): element is HTMLInputElement | HTMLTextAreaElement =>
@@ -90,7 +186,7 @@ export default function ImportPage({
         element instanceof HTMLTextAreaElement,
     );
     for (const field of fields) {
-      if (field.required && !field.value.trim()) {
+      if (!unfinished && field.required && !field.value.trim()) {
         const label = document
           .getElementById(`${field.name}-label`)
           ?.textContent?.replace(" (Required)", "");
@@ -99,7 +195,7 @@ export default function ImportPage({
         if (!normalizeSourceUrl(field.value.trim())) {
           nextErrors.source = urlMessage;
         }
-      } else if (field.name === "servingSize") {
+      } else if (field.name === "servingSize" && field.value.trim()) {
         const value = field.value.trim();
         const servings = Number(value);
         if (
@@ -109,14 +205,11 @@ export default function ImportPage({
           servings > 2147483647
         )
           nextErrors.servingSize = servingsMessage;
-      } else if (
-        field.name === "prepTime" &&
-        /[-−]\s*\d/.test(field.value)
-      ) {
+      } else if (field.name === "prepTime" && /[-−]\s*\d/.test(field.value)) {
         nextErrors.prepTime = "Prep time cannot be negative.";
       } else if (
         (field.name === "title" || field.name === "prepTime") &&
-        field.value.trim().length > 45
+        [...field.value.trim()].length > 45
       ) {
         nextErrors[field.name] = "Use 45 characters or fewer.";
       } else if (
@@ -178,24 +271,25 @@ export default function ImportPage({
     }
   }
 
-  async function save(form: HTMLFormElement) {
-    if (submitting.current) return;
-    setSaved(false);
-    setSaveError(null);
-    if (!validate(form)) return;
+  async function save(form: HTMLFormElement, unfinished: boolean) {
+    if (!beginSave()) return;
+    setSaveState({ draftVersion });
+    if (!validate(form, unfinished)) {
+      endSave();
+      return;
+    }
     const values = new FormData(form);
     const text = (name: string) => String(values.get(name) ?? "").trim();
     const sourceUrl = text("source");
     const normalizedSourceUrl = sourceUrl ? normalizeSourceUrl(sourceUrl)! : "";
     const matchingMetadata =
       metadata?.sourceUrl === normalizedSourceUrl ? metadata : null;
-    submitting.current = true;
-    setPending(true);
+    setSaveState({ draftVersion, pending: true });
     try {
-      const draft = {
+      const draft: UnfinishedRecipeDraft = {
         title: text("title"),
         prepTime: text("prepTime"),
-        servings: Number(text("servingSize")),
+        servings: text("servingSize") ? Number(text("servingSize")) : null,
         ingredients: text("ingredients"),
         instructions: text("directions"),
         mealType: text("mealType"),
@@ -206,20 +300,38 @@ export default function ImportPage({
         description: text("description"),
         sharedFromPlatform:
           matchingMetadata?.platform ??
-          (normalizeSourceUrl(tempRecipe?.url ?? "") === normalizedSourceUrl
-            ? tempRecipe?.sharedFromPlatform
+          (normalizeSourceUrl(initial?.url ?? tempRecipe?.url ?? "") ===
+          normalizedSourceUrl
+            ? (initial?.sharedFromPlatform ?? tempRecipe?.sharedFromPlatform)
             : "") ??
           "",
         thumbnailUrl: text("thumbnailUrl"),
       };
-      await (saveRecipe ?? recipeService.create)(draft);
+      let message = "Recipe saved";
+      if (unfinished && saveDraft) {
+        const result = await saveDraft(draft);
+        message =
+          result === "refresh_failed"
+            ? "Draft saved. Unable to refresh the preview."
+            : "Draft saved";
+      } else {
+        await (saveRecipe ?? recipeService.create)({
+          ...draft,
+          servings: Number(text("servingSize")),
+        });
+        if (recipe) {
+          await onSaved?.();
+        } else {
+          form.reset();
+          void onSaved?.();
+        }
+      }
       metadataRequestId.current++;
       setMetadataLoading(false);
-      form.reset();
       setMetadata(null);
       setMetadataError(null);
-      setSaved(true);
-      void onSaved?.();
+      setEditedSource(null);
+      showSaveSuccess(unfinished, message);
     } catch (failure) {
       if (
         failure instanceof RecipeSaveError &&
@@ -234,35 +346,46 @@ export default function ImportPage({
           nutritionInfo: "nutrition",
         };
         const field = fieldNames[failure.field] ?? failure.field;
-        setErrors({
-          [field]:
-            field === "source"
-              ? urlMessage
-              : field === "servingSize"
-                ? servingsMessage
-                : "Check this field and try again.",
+        setSaveState({
+          draftVersion,
+          fieldErrors: {
+            [field]:
+              field === "source"
+                ? urlMessage
+                : field === "servingSize"
+                  ? servingsMessage
+                  : "Check this field and try again.",
+          },
         });
       } else {
-        setSaveError(
-          failure instanceof RecipeSaveError && failure.code === "unauthorized"
-            ? "Your session has expired. Please log in again."
-            : failure instanceof RecipeSaveError &&
-                failure.code === "profile_not_found"
-              ? "Your account profile is missing. Contact your Cookmarked administrator."
+        setSaveState({
+          draftVersion,
+          error:
+            failure instanceof RecipeSaveError &&
+            failure.code === "unauthorized"
+              ? "Your session has expired. Please log in again."
               : failure instanceof RecipeSaveError &&
-                  failure.code === "temp_recipe_not_found"
-                ? "This imported recipe is no longer available. Refresh your inbox."
-                : "Unable to save recipe. Please try again.",
-        );
+                  failure.code === "profile_not_found"
+                ? "Your account profile is missing. Contact your Cookmarked administrator."
+                : failure instanceof RecipeSaveError &&
+                    failure.code === "temp_recipe_not_found"
+                  ? "This imported recipe is no longer available. Refresh your inbox."
+                  : failure instanceof RecipeSaveError &&
+                      failure.code === "recipe_not_found"
+                    ? "This recipe is no longer available."
+                    : unfinished
+                      ? "Unable to save draft. Please try again."
+                      : "Unable to save recipe. Please try again.",
+        });
       }
     } finally {
-      submitting.current = false;
-      setPending(false);
+      endSave();
     }
   }
 
   function validationAttributes(name: string) {
     return {
+      disabled: pending,
       "aria-labelledby": `${name}-label`,
       "aria-invalid": errors[name] ? true : undefined,
       "aria-describedby": errors[name] ? `${name}-error` : undefined,
@@ -284,7 +407,21 @@ export default function ImportPage({
       <h2 id="add-heading" className="sr-only">
         Add
       </h2>
-      <h3 id="recipe-heading">New Recipe</h3>
+      {onCancel && (
+        <button type="button" className="filter-chip" onClick={onCancel}>
+          Back to recipe
+        </button>
+      )}
+      <h3 id="recipe-heading">{recipe ? "Edit Recipe" : "New Recipe"}</h3>
+      <SocialPostEmbed
+        sourceUrl={sourceUrl}
+        recipeMetadataService={
+          sourceChanged ? undefined : recipeMetadataService
+        }
+        embed={
+          sourceChanged ? undefined : (initial?.embed ?? tempRecipe?.embed)
+        }
+      />
       {tempRecipe && (
         <aside
           className="imported-recipe-reference"
@@ -292,20 +429,30 @@ export default function ImportPage({
         >
           <p className="eyebrow">Imported reference</p>
           <h4 id="imported-recipe-heading">{tempRecipe.title}</h4>
+          <p>
+            Full post details could not be verified. Open the original post for
+            more information.
+          </p>
           {tempRecipe.authorName && <p>Author: {tempRecipe.authorName}</p>}
           {tempRecipe.sharedFromPlatform && (
             <p>Shared from {tempRecipe.sharedFromPlatform}</p>
           )}
-          {tempRecipe.url && (
+          {tempRecipe.url && tempRecipe.url !== sourceUrl && (
             <p>
               <a href={tempRecipe.url} target="_blank" rel="noreferrer">
-                Open original post
+                Open captured post
               </a>
             </p>
           )}
           {tempRecipe.text && (
             <div>
-              <p>Post preview — copy only the details you want to keep:</p>
+              <p>
+                {tempRecipe.postTextSource === "open_graph"
+                  ? "Post preview — copy only the details you want to keep:"
+                  : tempRecipe.postTextSource === "platform_api"
+                    ? "Platform-supplied text — it may be incomplete:"
+                    : "Imported text — source unknown:"}
+              </p>
               <pre>{tempRecipe.text}</pre>
             </div>
           )}
@@ -315,13 +462,6 @@ export default function ImportPage({
               <pre>{tempRecipe.sharedText}</pre>
             </div>
           )}
-          {tempRecipe.thumbnailUrl && (
-            <img
-              src={tempRecipe.thumbnailUrl}
-              alt=""
-              className="imported-recipe-thumbnail"
-            />
-          )}
         </aside>
       )}
       <form
@@ -329,15 +469,20 @@ export default function ImportPage({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          void save(event.currentTarget);
+          const submitter = (event.nativeEvent as SubmitEvent).submitter;
+          void save(
+            event.currentTarget,
+            submitter?.getAttribute("value") === "draft",
+          );
         }}
         onReset={() => {
           metadataRequestId.current++;
           setMetadataLoading(false);
           setErrors({});
           setChecked(false);
-          setSaved(false);
-          setSaveError(null);
+          setSaveState({ draftVersion });
+          setEditedSource(null);
+          setEditedThumbnail(null);
           setMetadata(null);
           setMetadataError(null);
         }}
@@ -347,7 +492,7 @@ export default function ImportPage({
             {saveError}
           </div>
         )}
-        {checked && Object.keys(errors).length > 0 && (
+        {(checked || fieldErrors) && Object.keys(errors).length > 0 && (
           <div className="editor-feedback editor-validation-error" role="alert">
             Cannot save recipe. Fix the highlighted fields below.
           </div>
@@ -359,7 +504,7 @@ export default function ImportPage({
             tabIndex={-1}
             ref={savedMessage}
           >
-            Recipe saved
+            {saved}
           </div>
         )}
         {/* Wrapping each control in its label associates that label with only that field. */}
@@ -368,9 +513,9 @@ export default function ImportPage({
           <input
             type="url"
             name="source"
-            key={`source-${tempRecipe?.recipeId ?? "new"}`}
-            defaultValue={tempRecipe?.url ?? ""}
-            onChange={() => {
+            defaultValue={sourceUrl}
+            onChange={(event) => {
+              setEditedSource(event.currentTarget.value);
               metadataRequestId.current++;
               setMetadata(null);
               setMetadataLoading(false);
@@ -404,9 +549,8 @@ export default function ImportPage({
           <input
             type="text"
             name="title"
-            key={`title-${tempRecipe?.recipeId ?? "new"}`}
             maxLength={45}
-            defaultValue={tempRecipe?.title ?? ""}
+            defaultValue={initial?.title ?? tempRecipe?.title ?? ""}
             {...validationAttributes("title")}
             required
           />
@@ -416,6 +560,8 @@ export default function ImportPage({
           <span>Description</span>
           <textarea
             name="description"
+            disabled={pending}
+            defaultValue={initial?.description ?? ""}
             rows={3}
             placeholder="Describe the recipe..."
           />
@@ -426,11 +572,11 @@ export default function ImportPage({
           <input
             type="url"
             name="thumbnailUrl"
-            key={`thumbnail-${tempRecipe?.recipeId ?? "new"}`}
-            defaultValue={tempRecipe?.thumbnailUrl ?? ""}
+            defaultValue={initialThumbnail}
             placeholder="https://example.com/image.jpg"
             onChange={(event) => {
               const value = event.currentTarget.value;
+              setEditedThumbnail(value);
 
               setErrors((previous) => {
                 const next = { ...previous };
@@ -449,10 +595,27 @@ export default function ImportPage({
           />
           {fieldError("thumbnailUrl")}
         </label>
+        {thumbnail && isValidThumbnailUrl(thumbnail) && (
+          <RecipeThumbnail
+            thumbnailUrl={thumbnail}
+            sourceUrl={
+              editedThumbnail === null && !sourceChanged ? sourceUrl : undefined
+            }
+            recipeMetadataService={recipeMetadataService}
+            className="recipe-thumbnail-preview"
+            alt="Recipe thumbnail"
+          />
+        )}
         <div className="editor-field-row">
           <label className="editor-field" style={fieldStyle}>
             <span>Meal Type</span>
-            <select name="mealType" defaultValue="">
+            <select
+              name="mealType"
+              disabled={pending}
+              defaultValue={
+                initial?.mealType === "N/A" ? "" : (initial?.mealType ?? "")
+              }
+            >
               <option value="">Select meal type</option>
               <option>Breakfast</option>
               <option>Lunch</option>
@@ -463,7 +626,13 @@ export default function ImportPage({
           </label>
           <label className="editor-field" style={fieldStyle}>
             <span>Course</span>
-            <select name="course" defaultValue="">
+            <select
+              name="course"
+              disabled={pending}
+              defaultValue={
+                initial?.course === "N/A" ? "" : (initial?.course ?? "")
+              }
+            >
               <option value="">Select course</option>
               <option>Dessert</option>
               <option>Entree</option>
@@ -481,6 +650,7 @@ export default function ImportPage({
             <input
               type="text"
               name="prepTime"
+              defaultValue={initial?.prepTime ?? ""}
               maxLength={45}
               {...validationAttributes("prepTime")}
               required
@@ -495,6 +665,7 @@ export default function ImportPage({
             <input
               type="text"
               name="servingSize"
+              defaultValue={initial?.servings ?? ""}
               {...validationAttributes("servingSize")}
               required
               inputMode="numeric"
@@ -509,6 +680,7 @@ export default function ImportPage({
           </span>
           <textarea
             name="ingredients"
+            defaultValue={initial?.ingredients ?? ""}
             {...validationAttributes("ingredients")}
             required
             rows={5}
@@ -521,6 +693,7 @@ export default function ImportPage({
           </span>
           <textarea
             name="directions"
+            defaultValue={initial?.instructions ?? ""}
             {...validationAttributes("directions")}
             required
             rows={5}
@@ -529,11 +702,21 @@ export default function ImportPage({
         </label>
         <label className="editor-field" style={fieldStyle}>
           <span>Nutritional Information</span>
-          <textarea name="nutrition" rows={4} />
+          <textarea
+            name="nutrition"
+            disabled={pending}
+            rows={4}
+            defaultValue={initial?.nutritionInfo ?? ""}
+          />
         </label>
         <label className="editor-field" style={fieldStyle}>
           <span>Notes</span>
-          <textarea name="notes" rows={4} />
+          <textarea
+            name="notes"
+            rows={4}
+            defaultValue={initial?.note ?? ""}
+            disabled={pending}
+          />
         </label>
         <div className="editor-actions">
           <button className="filter-chip" type="reset" disabled={pending}>
@@ -546,6 +729,16 @@ export default function ImportPage({
           >
             {pending ? "Saving…" : "Save"}
           </button>
+          {saveDraft && (
+            <button
+              className="filter-chip"
+              type="submit"
+              value="draft"
+              disabled={pending}
+            >
+              Save draft
+            </button>
+          )}
         </div>
       </form>
     </section>

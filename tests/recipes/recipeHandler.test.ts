@@ -22,6 +22,33 @@ const request = (
     ...(method === "POST" ? { body } : {}),
   });
 describe("recipe handler", () => {
+  it.each([
+    ["recipeId", false],
+    ["draftId", true],
+  ] as const)(
+    "routes %s edits through the authenticated save endpoint",
+    async (key, temporary) => {
+      const repo = {
+        ...repository(),
+        findEditSource: vi.fn().mockResolvedValue({ url: "", embed: null }),
+        saveEdit: vi.fn().mockResolvedValue({ recipeId: 7 }),
+      };
+      const response = await handleRecipe(
+        request(JSON.stringify({ ...recipeInput, [key]: 7 })),
+        repo,
+        async () => "owner",
+        [origin],
+      );
+
+      expect(response.status).toBe(200);
+      expect(repo.saveEdit).toHaveBeenCalledWith(
+        7,
+        temporary,
+        expect.objectContaining({ title: "Soup" }),
+      );
+      expect(repo.insert).not.toHaveBeenCalled();
+    },
+  );
   it("verifies the bearer token before creating an owned recipe", async () => {
     const verify = vi.fn().mockResolvedValue("verified-user");
     const repo = repository();

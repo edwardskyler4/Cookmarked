@@ -436,6 +436,11 @@ Platform validation, URL normalization, metadata retrieval, and ownership belong
 to the Edge Function collection flow. Open Graph descriptions may be previews;
 share-app text is stored separately, and unavailable metadata remains empty.
 
+Potential attribution improvement to explore later: let users enter or correct a
+creator name when converting an imported recipe. A name suggested from preview
+metadata would need user confirmation because it may be missing, ambiguous, or
+refer to someone reposting the recipe. Keep the original post link alongside it.
+
 ### Device verification (pending on physical devices)
 
 The receiving share target is supported by Android Chrome. iPhone Safari does
@@ -514,6 +519,21 @@ previously used by both capture and recipe deletion; the `202611200003` and
 the recorded history. The linked project already has the earlier capture and
 conversion migrations applied; it still needs the reconciliation migrations.
 
+
+## Known issues
+
+- **Overlapping recipe saves can overwrite a newer edit.** Closing and reopening
+  a recipe while a save is pending allows another save. If the earlier request
+  finishes last, it can overwrite the newer edit. Wait for the save to finish
+  before reopening the same recipe.
+- **Recipe details can stay stale after a successful save.** If the library fails
+  to refresh after the write, the editor closes and displays the previous values
+  without a refresh error. Reload the app and confirm the saved values before
+  editing the recipe again.
+- **Releasing the frontend first can create duplicate recipes.** The previous
+  `recipes_save` Edge Function treats edits and draft saves with all required
+  fields as new recipes. Apply pending database migrations and deploy the updated
+  Edge Functions before releasing the frontend.
 
 ## Things to do later
 

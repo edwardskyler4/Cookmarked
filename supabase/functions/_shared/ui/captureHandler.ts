@@ -7,6 +7,7 @@ import {
 import { ApiError } from "./apiError.ts";
 import { jsonResponse } from "./http.ts";
 import { CaptureUrlError } from "../services/captureUrl.ts";
+import type { EmbedProvider } from "../domain/SocialEmbed.ts";
 
 export async function handleCapture(
   request: Request,
@@ -14,6 +15,7 @@ export async function handleCapture(
   repository: CaptureRepository,
   metadataProvider: CaptureMetadataProvider,
   headers: Headers,
+  embedProvider?: EmbedProvider,
 ): Promise<Response> {
   const limit = 64_000;
   const declared = Number(request.headers.get("content-length"));
@@ -56,6 +58,7 @@ export async function handleCapture(
       userId,
       input.url,
       validateSharedText(input.sharedText),
+      embedProvider,
     );
     return jsonResponse(result.duplicate ? 200 : 201, result, headers);
   } catch (error) {

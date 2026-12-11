@@ -1,6 +1,17 @@
+import type { SocialEmbed } from "./SocialEmbed.ts";
+
 export type CapturePlatform = "Facebook" | "Instagram" | "Pinterest";
+export type PostTextSource = "platform_api" | "open_graph";
+export type PostTextCompleteness = "complete" | "partial" | "unknown";
+export type PlatformApiStatus =
+  | "available"
+  | "partial"
+  | "unsupported_or_inaccessible"
+  | "temporary_failure"
+  | "not_attempted";
 
 export interface CaptureMetadata {
+  resolvedUrl?: string;
   title?: string;
   description?: string;
   thumbnailUrl?: string;
@@ -24,6 +35,10 @@ export interface NewCapture {
   externalPostId?: string;
   thumbnailUrl?: string;
   mediaType?: string;
+  postTextSource?: PostTextSource;
+  postTextCompleteness?: PostTextCompleteness;
+  platformApiStatus?: PlatformApiStatus;
+  embed?: SocialEmbed;
 }
 
 export interface Capture extends NewCapture {

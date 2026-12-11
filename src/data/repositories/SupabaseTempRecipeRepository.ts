@@ -51,6 +51,16 @@ export class SupabaseTempRecipeRepository implements TempRecipeRepository {
       url: capture.canonicalUrl,
       mediaType: capture.mediaType,
       thumbnailUrl: capture.thumbnailUrl,
+      ...(capture.embed ? { embed: capture.embed } : {}),
+      ...(capture.postTextSource
+        ? { postTextSource: capture.postTextSource }
+        : {}),
+      ...(capture.postTextCompleteness
+        ? { postTextCompleteness: capture.postTextCompleteness }
+        : {}),
+      ...(capture.platformApiStatus
+        ? { platformApiStatus: capture.platformApiStatus }
+        : {}),
       ...(data.duplicate ? { duplicate: true } : {}),
     };
   }

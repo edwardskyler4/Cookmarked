@@ -2,6 +2,31 @@ import { describe, expect, it, vi } from "vitest";
 import { SupabaseTempRecipeRepository } from "../../src/data/repositories/SupabaseTempRecipeRepository";
 
 describe("SupabaseTempRecipeRepository", () => {
+  it("maps capture provenance to the inbox item", async () => {
+    const invoke = vi.fn().mockResolvedValue({
+      data: {
+        duplicate: false,
+        capture: {
+          captureId: 1,
+          title: "Soup",
+          postTextSource: "open_graph",
+          postTextCompleteness: "unknown",
+          platformApiStatus: "not_attempted",
+        },
+      },
+      error: null,
+    });
+    const repository = new SupabaseTempRecipeRepository({
+      functions: { invoke },
+    } as never);
+    const capture = await repository.capture("https://instagram.com/p/1");
+    expect(capture).toMatchObject({
+      postTextSource: "open_graph",
+      postTextCompleteness: "unknown",
+      platformApiStatus: "not_attempted",
+    });
+  });
+
   it("loads temporary recipes from the authenticated temp recipe function", async () => {
     const invoke = vi.fn().mockResolvedValue({
       data: [

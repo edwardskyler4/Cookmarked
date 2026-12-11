@@ -243,6 +243,45 @@ describe("recipes Edge Function entry point", () => {
 });
 
 describe("browser SDK CORS compatibility", () => {
+  it("reports a successful recipe deletion to the browser SDK", async () => {
+    const url = "https://example.supabase.co";
+    const origin = "https://app.example";
+    const storageFetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ id: "auth-user-id" }))
+      .mockResolvedValueOnce(Response.json([{ user_id: 42 }]))
+      .mockResolvedValueOnce(Response.json([{ recipe_id: 19 }]));
+    const handler = createRecipeRequestHandler({
+      supabaseUrl: url,
+      supabaseAnonKey: "public-key",
+      origins: [origin],
+      createClient: (url, key, options) =>
+        createClient(url, key, {
+          ...options,
+          global: { ...options?.global, fetch: storageFetch },
+        }),
+    });
+    const client = createClient(url, "public-key", {
+      accessToken: async () => "access-token",
+      global: {
+        fetch: (input, init) => {
+          const request = new Request(input, init);
+          request.headers.set("Origin", origin);
+          return handler(request);
+        },
+      },
+    });
+
+    const { error, response } = await client.functions.invoke(
+      "recipes?recipeId=19",
+      { method: "DELETE" },
+    );
+
+    expect(error).toBeNull();
+    expect(response?.status).toBe(204);
+    expect(response?.headers.get("Access-Control-Allow-Origin")).toBe(origin);
+  });
+
   it("allows every request header emitted by the installed browser SDK", async () => {
     const fetch = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ recipeId: 7 }), {

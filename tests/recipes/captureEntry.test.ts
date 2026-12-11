@@ -94,6 +94,7 @@ describe("capture Edge Function entry point", () => {
         authUserId: "auth-user-id",
         canonicalUrl: "https://www.instagram.com/p/ABC123/",
         platform: "Instagram",
+        platformApiStatus: "not_attempted",
         title: "Pasta",
         sharedText: "Dinner idea",
       },

@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import PlannerPage from "./ui/routes/PlannerPage";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import PlannerPage, { type PlannerDay } from "./ui/routes/PlannerPage";
 import ImportPage from "./ui/routes/ImportPage";
 import SettingsPage from "./ui/routes/SettingsPage";
 import LoginPage from "./ui/routes/LoginPage";
@@ -16,6 +24,7 @@ import type { TempRecipeRepository } from "./domain/repositories/TempRecipeRepos
 import { convertTempRecipe } from "./services/convertTempRecipe";
 import type { RecipeMetadataService } from "./services/recipeMetadataService";
 import RecipeDetailsPage from "./ui/routes/RecipeDetailsPage";
+import RecipeThumbnail from "./ui/components/RecipeThumbnail";
 
 import type { ShareTargetService } from "./services/shareTargetService";
 import { captureLink } from "./services/captureService";
@@ -109,15 +118,17 @@ function SignedInApp({
   onSaveDarkMode,
   profileService,
   recipeService,
-  recipeMetadataService,
+  recipeMetadataService: metadataService,
   recipeReader,
+  plannerDays,
+  setPlannerDays,
   tempRecipeRepository,
   onImportUrl,
   pendingShare,
   onShareHandled,
 }: {
   recipeService: RecipeService;
-  recipeMetadataService: RecipeMetadataService;
+  recipeMetadataService: RecipeMetadataService | (() => RecipeMetadataService);
   profileService?: ProfileService;
   user: AuthUser;
   onLogout: () => void;
@@ -126,15 +137,27 @@ function SignedInApp({
   darkMode: boolean;
   onSaveDarkMode: (darkMode: boolean) => void;
   recipeReader: RecipeReader;
+  plannerDays: PlannerDay[];
+  setPlannerDays: Dispatch<SetStateAction<PlannerDay[]>>;
   tempRecipeRepository?: TempRecipeRepository;
   onImportUrl?: (url: string) => void | Promise<void>;
   pendingShare?: SharedLink | null;
   onShareHandled?: () => void;
 }) {
+  const recipeMetadataService = useMemo(
+    () =>
+      typeof metadataService === "function"
+        ? metadataService()
+        : metadataService,
+    [metadataService],
+  );
   const [page, setPage] = useState<Page>(
     pendingShare && tempRecipeRepository?.capture ? "add" : "home",
   );
   const [selectedRecipeId, setSelectedRecipeId] = useState<number | null>(null);
+  const [editSession, setEditSession] = useState<{ recipeId: number } | null>(
+    null,
+  );
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [selectedMealType, setSelectedMealType] = useState<MealType | null>(
@@ -156,6 +179,11 @@ function SignedInApp({
   const [selectedTempRecipeId, setSelectedTempRecipeId] = useState<
     number | null
   >(null);
+  const selectedTempRecipe = tempRecipes.find(
+    (item) => item.recipeId === selectedTempRecipeId,
+  );
+  const updateRecipe = recipeService.update;
+  const saveDraft = recipeService.saveDraft;
   const [openRecipeMenuId, setOpenRecipeMenuId] = useState<number | null>(null);
   const [deletingRecipeId, setDeletingRecipeId] = useState<number | null>(null);
 
@@ -229,6 +257,15 @@ function SignedInApp({
 
       setRecipes((currentRecipes) =>
         currentRecipes.filter((item) => item.recipeId !== recipe.recipeId),
+      );
+      setPlannerDays((currentDays) =>
+        currentDays.map((day) => ({
+          ...day,
+          meals: day.meals.map((meal) => ({
+            ...meal,
+            recipeIds: meal.recipeIds.filter((id) => id !== recipe.recipeId),
+          })),
+        })),
       );
 
       setSelectedRecipeId((currentId) =>
@@ -484,8 +521,11 @@ function SignedInApp({
                         className="recipe-image-placeholder"
                         aria-hidden="true"
                       >
-                        <img
-                          src={recipe.thumbnailUrl || defaultRecipeImage}
+                        <RecipeThumbnail
+                          thumbnailUrl={recipe.thumbnailUrl}
+                          sourceUrl={recipe.url}
+                          recipeMetadataService={recipeMetadataService}
+                          fallback={index === 0 ? "/logo.jpg" : undefined}
                           alt=""
                         />
                       </div>
@@ -539,13 +579,48 @@ function SignedInApp({
               </div>
             </>
           )}
-          {page === "home" && selectedRecipe && (
-            <RecipeDetailsPage
-              recipe={selectedRecipe}
-              onBack={() => setSelectedRecipeId(null)}
+          {page === "home" &&
+            selectedRecipe &&
+            (editSession?.recipeId === selectedRecipe.recipeId &&
+            updateRecipe ? (
+              <ImportPage
+                recipeService={recipeService}
+                recipeMetadataService={recipeMetadataService}
+                recipe={selectedRecipe}
+                saveRecipe={(draft) =>
+                  updateRecipe(selectedRecipe.recipeId, draft)
+                }
+                onSaved={async () => {
+                  await reloadRecipes();
+                  setEditSession((current) =>
+                    current === editSession ? null : current,
+                  );
+                }}
+                onCancel={() => setEditSession(null)}
+              />
+            ) : (
+              <RecipeDetailsPage
+                recipe={selectedRecipe}
+                recipeMetadataService={recipeMetadataService}
+                onBack={() => setSelectedRecipeId(null)}
+                onEdit={
+                  updateRecipe
+                    ? () =>
+                        setEditSession({ recipeId: selectedRecipe.recipeId })
+                    : undefined
+                }
+              />
+            ))}
+          {page === "planner" && (
+            <PlannerPage
+              days={plannerDays}
+              setDays={setPlannerDays}
+              recipes={recipes}
+              recipesLoading={recipesLoading}
+              recipesError={recipesError}
+              onCreateRecipe={() => setPage("add")}
             />
           )}
-          {page === "planner" && <PlannerPage />}
           {page === "add" && (
             <>
               {tempRecipeRepository && (
@@ -634,9 +709,32 @@ function SignedInApp({
               <ImportPage
                 recipeService={recipeService}
                 recipeMetadataService={recipeMetadataService}
-                tempRecipe={tempRecipes.find(
-                  (tempRecipe) => tempRecipe.recipeId === selectedTempRecipeId,
-                )}
+                tempRecipe={selectedTempRecipe}
+                saveDraft={
+                  selectedTempRecipe && saveDraft
+                    ? async (draft) => {
+                        const { recipeId } = selectedTempRecipe;
+                        await saveDraft(recipeId, draft);
+                        const items = await tempRecipeRepository
+                          ?.list()
+                          .catch(() => undefined);
+                        const refreshed = items?.find(
+                          (item) => item.recipeId === recipeId,
+                        );
+                        setTempRecipes((current) =>
+                          current.map((item) =>
+                            item.recipeId === recipeId
+                              ? {
+                                  ...(refreshed ?? item),
+                                  draft: refreshed?.draft ?? draft,
+                                }
+                              : item,
+                          ),
+                        );
+                        return refreshed ? "saved" : "refresh_failed";
+                      }
+                    : undefined
+                }
                 saveRecipe={
                   selectedTempRecipeId !== null && tempRecipeRepository
                     ? (draft) =>
@@ -651,7 +749,9 @@ function SignedInApp({
                                 tempRecipe.recipeId !== selectedTempRecipeId,
                             ),
                           );
-                          setSelectedTempRecipeId(null);
+                          setSelectedTempRecipeId((current) =>
+                            current === selectedTempRecipeId ? null : current,
+                          );
                           return result;
                         })
                     : undefined
@@ -678,6 +778,7 @@ function SignedInApp({
               aria-current={page === type ? "page" : undefined}
               onClick={() => {
                 setSelectedRecipeId(null);
+                setEditSession(null);
                 setPage(type);
               }}
               key={label}
@@ -707,13 +808,16 @@ export default function App({
   authService: AuthService;
   profileService?: ProfileService;
   recipeService: RecipeService;
-  recipeMetadataService: RecipeMetadataService;
+  recipeMetadataService: RecipeMetadataService | (() => RecipeMetadataService);
   recipeReader?: RecipeReader;
   tempRecipeRepository?: TempRecipeRepository;
   onImportUrl?: (url: string) => void | Promise<void>;
   shareTargetService?: ShareTargetService;
 }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [plannerDaysByUserId, setPlannerDaysByUserId] = useState(
+    () => new Map<string, PlannerDay[]>(),
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -728,10 +832,7 @@ export default function App({
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(
-        "cookmarked-dark-mode",
-        String(darkMode)
-      );
+      window.localStorage.setItem("cookmarked-dark-mode", String(darkMode));
     }
   }, [darkMode]);
   const [pendingShare, setPendingShare] = useState<SharedLink | null>(() => {
@@ -779,6 +880,19 @@ export default function App({
     };
   }, [authService, attempt]);
 
+  function updatePlannerDays(
+    userId: string,
+    action: SetStateAction<PlannerDay[]>,
+  ) {
+    setPlannerDaysByUserId((current) => {
+      const days = current.get(userId) ?? [];
+      const nextDays = typeof action === "function" ? action(days) : action;
+      return nextDays === days
+        ? current
+        : new Map(current).set(userId, nextDays);
+    });
+  }
+
   async function logout() {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -813,6 +927,8 @@ export default function App({
           darkMode={darkMode}
           onSaveDarkMode={setDarkMode}
           recipeReader={recipeReader}
+          plannerDays={plannerDaysByUserId.get(user.id) ?? []}
+          setPlannerDays={(action) => updatePlannerDays(user.id, action)}
           tempRecipeRepository={tempRecipeRepository}
           onImportUrl={onImportUrl}
           pendingShare={pendingShare}
